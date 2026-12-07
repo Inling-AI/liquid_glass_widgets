@@ -8,6 +8,7 @@
 
 ## Bug Fixes
 
+- **Dark glass readability:** Use a charcoal tint for the iOS 27 dark surface and a stronger shared dark tint for overlay platters, keeping menu and dialog text legible over light content, including platform views.
 - **`GlassDialog`, `showGlassActionSheet`, and `GlassQuality.standard` / `minimal` materialize transitions (PR #491, #492):** Eliminates the fade-in backdrop blur pop by dissolving alert platters and `standard` / `minimal` glass without an ancestor `OpacityLayer`, preserves child focus/state across transitions, and calibrates `GlassQuality.standard` alert legibility on `ios26` / `ios27`.
 - **`GlassTabBar.searchable` right-edge anchor during parent resize (PR #488):** Animates the search pill's right inset and width so the pill stays anchored to its trailing edge while a parent container resizes or reverses mid-transition. Thanks to [@wow-sven](https://github.com/wow-sven) for the fix (#488).
 - **`GlassTabBar.searchable` input retention and keyboard-lifted hit targets (PR #489):** Retains the `CupertinoTextField` input client, selection, and composing state across compact/expanded transitions, and keeps search dismiss controls tappable above the keyboard when a bottom accessory is mounted. Thanks to [@wow-sven](https://github.com/wow-sven) for the fix (#489).

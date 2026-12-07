@@ -33,6 +33,9 @@ class GlassDefaults {
   /// Default light angle in radians (135° = 0.75 * π — Apple iOS 26 standard, upper-left light)
   static const double lightAngle = 0.75 * 3.14159265358979; // 0.75 * pi
 
+  /// Charcoal body tint shared by the iOS 27 dark surface and theme presets.
+  static const Color ios27DarkTint = Color(0xA31D1E20);
+
   // ============================================================================
   // Press Interaction
   // ============================================================================

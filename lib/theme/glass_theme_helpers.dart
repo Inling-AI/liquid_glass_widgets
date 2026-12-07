@@ -16,6 +16,11 @@ import 'glass_theme_settings.dart';
 class GlassThemeHelpers {
   GlassThemeHelpers._();
 
+  // Keep the chroma low so the sampled renderers also darken bright content
+  // instead of preserving its luminance through the adaptive tint.
+  static const _darkPlatterTint = Color(0x991E1F21);
+  static const _darkPlatterMinAlpha = 0.85;
+
   /// Retrieves the theme data from the widget tree.
   ///
   /// Returns the current [GlassThemeData] from the nearest [GlassTheme]
@@ -320,17 +325,33 @@ class GlassThemeHelpers {
     //    sheet `refractiveIndex: 0.15`) are preserved.
     final themeData = GlassThemeData.of(context);
     final themeOverride = themeData.settingsFor(context);
-    if (themeOverride == null) return fallback;
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-    if (themeData.style == GlassStyle.classic &&
-        fallback != const LiquidGlassSettings()) {
-      final classicBaseline = isDark
-          ? GlassThemeSettings.classicDark
-          : GlassThemeSettings.classicLight;
-      return themeOverride.applyDeltaTo(fallback, classicBaseline);
+    var resolved = fallback;
+    if (themeOverride != null) {
+      if (themeData.style == GlassStyle.classic &&
+          fallback != const LiquidGlassSettings()) {
+        final classicBaseline = isDark
+            ? GlassThemeSettings.classicDark
+            : GlassThemeSettings.classicLight;
+        resolved = themeOverride.applyDeltaTo(fallback, classicBaseline);
+      } else {
+        resolved = themeOverride.applyTo(fallback);
+      }
     }
-    final resolved = themeOverride.applyTo(fallback);
-    if (isOverlayPlatter &&
+
+    if (!isOverlayPlatter) return resolved;
+    if (isDark && resolved.bodyMode != GlassBodyMode.clear) {
+      // A platform view supplies only the blur, so the tint must carry the
+      // contrast of a text-bearing platter. Blending keeps the theme's tint
+      // adjustment while the alpha floor also covers thin legacy presets.
+      final tint = Color.alphaBlend(_darkPlatterTint, resolved.glassColor);
+      resolved = resolved.copyWith(
+        glassColor:
+            tint.withValues(alpha: tint.a.clamp(_darkPlatterMinAlpha, 1.0)),
+      );
+    }
+
+    if (themeOverride != null &&
         themeData.style != GlassStyle.classic &&
         resolved.frost > 0) {
       final surfaceBaseline = themeData.style == GlassStyle.ios27

@@ -199,14 +199,7 @@ class GlassAlertPlatter extends StatelessWidget {
   /// `CupertinoActionSheet` report them.
   final SemanticsRole semanticsRole;
 
-  /// The platter's glass settings.
-  ///
-  /// The shared overlay-platter preset is calibrated on menus and sheets. The
-  /// native iOS 26 dark alert is a much thinner tint than that preset (≈ +4
-  /// levels over its backdrop against ≈ +26), so when the app has not changed
-  /// the preset's tint, the alert uses the measured one. Measured on the
-  /// iOS 26 simulator at both `standard` and `premium` quality: premium's frost
-  /// does not remove the preset's tint.
+  /// Shares the overlay tint and carries the frost sigma into Standard blur.
   LiquidGlassSettings _platterSettings(
     BuildContext context,
     GlassQuality effectiveQuality,
@@ -219,38 +212,11 @@ class GlassAlertPlatter extends StatelessWidget {
     if (settings != null) return resolved;
 
     final style = GlassThemeHelpers.resolveStyle(context);
-    final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-
-    // On GlassQuality.standard, lightweight_glass.frag lacks Premium's odd-row
-    // frost cloud (frost: 14, frostOpacity: 1.0) and luminance-weighted frost
-    // (frostWeight: 0.5, frostClamp: -0.45/-0.49). Preserve the full frost
-    // sigma on standard alerts, and boost ambient darkening + tint floor on
-    // dark ios26 (2% alpha) and ios27 (12% alpha) when using unmodified tints.
     if (effectiveQuality == GlassQuality.standard &&
         style != GlassStyle.classic) {
-      if (isDark) {
-        final defaultDarkTint = style == GlassStyle.ios26
-            ? LiquidGlassSettings.ios26Dark.glassColor
-            : LiquidGlassSettings.ios27Dark.glassColor;
-        if (resolved.glassColor == defaultDarkTint) {
-          return resolved.copyWith(
-            blur: 18.0,
-            ambientStrength: 0.75,
-            glassColor: style == GlassStyle.ios26
-                ? const Color(0x18FFFFFF)
-                : const Color(0x22FFFFFF),
-          );
-        }
-      }
       return resolved.copyWith(
         blur: math.max(resolved.blur, resolved.frost),
       );
-    }
-
-    if (style == GlassStyle.ios26 &&
-        isDark &&
-        resolved.glassColor == LiquidGlassSettings.ios26Dark.glassColor) {
-      return resolved.copyWith(glassColor: const Color(0x05FFFFFF));
     }
     return resolved;
   }

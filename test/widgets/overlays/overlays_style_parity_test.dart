@@ -152,13 +152,12 @@ void main() {
             controller.open();
             await tester.pumpAndSettle();
 
-            final layers = tester
-                .widgetList<AdaptiveLiquidGlassLayer>(
-                  find.byType(AdaptiveLiquidGlassLayer),
-                )
-                .toList();
-            expect(layers, isNotEmpty);
-            final menuSettings = layers.last.settings!;
+            final platter = find.ancestor(
+              of: find.text('Selected Row'),
+              matching: find.byType(GlassContainer),
+            );
+            final menuSettings =
+                tester.widget<GlassContainer>(platter).settings!;
 
             switch (style) {
               case GlassStyle.ios27:
@@ -567,12 +566,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
-        final allLayers = tester
-            .widgetList<AdaptiveLiquidGlassLayer>(
-              find.byType(AdaptiveLiquidGlassLayer),
-            )
-            .toList();
-        expect(allLayers.last.settings?.refractiveIndex, 0.7);
+        final platter = find.ancestor(
+          of: find.text('Item A'),
+          matching: find.byType(GlassContainer),
+        );
+        expect(
+          tester.widget<GlassContainer>(platter).settings?.refractiveIndex,
+          0.7,
+        );
       });
     });
 
