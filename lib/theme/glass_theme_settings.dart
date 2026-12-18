@@ -342,6 +342,7 @@ class GlassThemeSettings {
       blurWeight: blurWeight ?? base.blurWeight,
       backerColor: base.backerColor,
       platformViewFallbackColor: base.platformViewFallbackColor,
+      bodyMode: base.bodyMode,
       sizeAdaptive: sizeAdaptive ?? base.sizeAdaptive,
     );
   }
