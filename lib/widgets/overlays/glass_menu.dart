@@ -233,6 +233,14 @@ class GlassMenu extends StatefulWidget {
   /// the setting is on, and `null` (the default, no outline) otherwise.
   final BorderSide? border;
 
+  /// Optional overlay host [BuildContext] for a menu whose trigger sits in
+  /// another [FlutterView].
+  ///
+  /// When set to a mounted context belonging to a different [FlutterView] that
+  /// shares the same logical origin, the menu mounts into that view's [Overlay]
+  /// via an [OverlayEntry] and converts trigger coordinates across views.
+  final BuildContext? overlayContext;
+
   /// Optional fixed height for the menu.
   ///
   /// If null, the menu will size itself to fit its items.
@@ -265,6 +273,13 @@ class GlassMenu extends StatefulWidget {
   /// If you need to act only after the animation has fully settled, listen to
   /// [GlassMorphController] status changes directly.
   final VoidCallback? onClose;
+
+  /// Called after the menu finishes closing and its overlay has been removed.
+  ///
+  /// Unlike [onClose], which fires immediately when a close begins, this fires
+  /// once the close morph settles (or immediately on forced route dismissal)
+  /// and the overlay entry has been hidden or removed.
+  final VoidCallback? onDismissed;
 
   /// Optional controller to drive the menu imperatively
   /// ([GlassMenuController.open] / [GlassMenuController.close]) instead of — or
@@ -391,12 +406,14 @@ class GlassMenu extends StatefulWidget {
     this.selectionColor = const Color(0x3DFFFFFF),
     this.opaqueColor,
     this.border,
+    this.overlayContext,
     this.enableInteractionGlow = true,
     this.glowOnTapOnly = false,
     this.glowColor,
     this.glowRadius = 0.6,
     this.glowIntensity = 0.0,
     this.onClose,
+    this.onDismissed,
     this.controller,
     this.showDismissBarrier = true,
     this.morphFromZero = false,
@@ -435,7 +452,7 @@ class GlassMenuController {
   }
 
   /// Whether the menu's overlay is currently shown (open, or animating closed).
-  bool get isOpen => _state?._overlayController.isShowing ?? false;
+  bool get isOpen => _state?._isOverlayShowing ?? false;
 
   /// Opens the menu, morphing from the trigger's current position. Safe to call
   /// while a close is still animating — the spring reverses toward open.
@@ -480,4 +497,7 @@ class GlassMenuController {
 
   /// How many submenus deep the open menu currently is (0 = root list).
   int get submenuDepth => _state?._submenuStack.length ?? 0;
+
+  /// Pops the frontmost open submenu card, returning `true` if one was popped.
+  bool popSubmenu() => _state?._popSubmenuFromController() ?? false;
 }

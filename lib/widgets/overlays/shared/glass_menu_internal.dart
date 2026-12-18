@@ -2,6 +2,49 @@ part of '../glass_menu.dart';
 
 class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   final OverlayPortalController _overlayController = OverlayPortalController();
+  OverlayEntry? _externalOverlayEntry;
+
+  bool get _isOverlayShowing =>
+      _externalOverlayEntry != null || _overlayController.isShowing;
+
+  BuildContext? get _externalOverlayContext {
+    final target = widget.overlayContext;
+    if (target == null || !target.mounted) return null;
+    final targetView = View.maybeOf(target);
+    final localView = View.maybeOf(context);
+    return targetView != null &&
+            localView != null &&
+            targetView.viewId != localView.viewId
+        ? target
+        : null;
+  }
+
+  void _updateMenu(VoidCallback update) {
+    setState(update);
+    _refreshExternalOverlay();
+  }
+
+  void _refreshExternalOverlay() {
+    final entry = _externalOverlayEntry;
+    if (entry == null) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (identical(_externalOverlayEntry, entry) && entry.mounted) {
+          entry.markNeedsBuild();
+        }
+      });
+    } else if (entry.mounted) {
+      entry.markNeedsBuild();
+    }
+  }
+
+  void _removeExternalOverlay() {
+    final entry = _externalOverlayEntry;
+    _externalOverlayEntry = null;
+    entry?.remove();
+    entry?.dispose();
+  }
 
   late final GlassMorphController _morphController;
 
@@ -35,6 +78,22 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   /// [MediaQuery.sizeOf] does not clamp a root-overlay menu — without storing
   /// an external [BuildContext] or mutating [Overlay]'s dependency table.
   Size? _viewportSize() {
+    final externalContext = _externalOverlayContext;
+    if (externalContext != null) {
+      if (widget.useRootOverlay) {
+        final overlay = Overlay.maybeOf(externalContext, rootOverlay: true);
+        final size = overlay?.context
+            .getInheritedWidgetOfExactType<MediaQuery>()
+            ?.data
+            .size;
+        if (size != null) return size;
+      }
+      final size = externalContext
+          .getInheritedWidgetOfExactType<MediaQuery>()
+          ?.data
+          .size;
+      if (size != null) return size;
+    }
     if (widget.useRootOverlay) {
       final overlay = Overlay.maybeOf(context, rootOverlay: true);
       final size = overlay?.context
@@ -49,6 +108,22 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   /// Safe-area padding for clamping and height budgets, matching
   /// [_viewportSize]'s lookup rules for [GlassMenu.useRootOverlay].
   EdgeInsets _viewportPadding() {
+    final externalContext = _externalOverlayContext;
+    if (externalContext != null) {
+      if (widget.useRootOverlay) {
+        final overlay = Overlay.maybeOf(externalContext, rootOverlay: true);
+        final padding = overlay?.context
+            .getInheritedWidgetOfExactType<MediaQuery>()
+            ?.data
+            .padding;
+        if (padding != null) return padding;
+      }
+      final padding = externalContext
+          .getInheritedWidgetOfExactType<MediaQuery>()
+          ?.data
+          .padding;
+      if (padding != null) return padding;
+    }
     if (widget.useRootOverlay) {
       final overlay = Overlay.maybeOf(context, rootOverlay: true);
       final padding = overlay?.context
@@ -218,6 +293,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     } else if (widget.menuWidth != oldWidget.menuWidth) {
       _clearItemHeightCache();
     }
+    _refreshExternalOverlay();
     if (widget.morphSpeed != oldWidget.morphSpeed) {
       _morphController.setSpeed(widget.morphSpeed);
     }
@@ -264,33 +340,21 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       // AnimatedBuilder in build() already listens to _morphController.animation,
       // so calling setState() here would double-rebuild the entire menu on every
       // morph tick. Only settle/hide the overlay when the morph finishes.
-      if (_overlayController.isShowing &&
+      if (_isOverlayShowing &&
           !_morphController.isShowing &&
           _morphController.status != AnimationStatus.forward) {
         if (SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {
           SchedulerBinding.instance.addPostFrameCallback((_) {
             if (mounted &&
-                _overlayController.isShowing &&
+                _isOverlayShowing &&
                 !_morphController.isShowing) {
-              _overlayController.hide();
-              _horizontalOffset = 0.0;
-              _verticalOffset = 0.0;
-              _resetInterruptState();
-              _resetSubmenus();
-              _clearItemHeightCache();
-              setState(() {});
+              _hideOverlay();
+              if (mounted) setState(() {});
             }
           });
         } else {
-          _overlayController.hide();
-          // Reset screen-edge clamping offsets so stale values from a previous
-          // open position don't bleed into the next open cycle.
-          _horizontalOffset = 0.0;
-          _verticalOffset = 0.0;
-          _resetInterruptState();
-          _resetSubmenus();
-          _clearItemHeightCache();
+          _hideOverlay();
           if (mounted) setState(() {});
         }
       }
@@ -312,6 +376,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void dispose() {
     _clearItemHeightCache();
     _removeRouteListeners();
+    _removeExternalOverlay();
     _routes = const [];
     widget.controller?._detach(this);
     _morphController.dispose();
@@ -386,21 +451,21 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _handleSecondaryAnimationStatus(AnimationStatus status) {
-    if (!_overlayController.isShowing) return;
+    if (!_isOverlayShowing) return;
     if (status == AnimationStatus.forward) {
       _dismissImmediately();
     }
   }
 
   void _handlePrimaryAnimationStatus(AnimationStatus status) {
-    if (!_overlayController.isShowing) return;
+    if (!_isOverlayShowing) return;
     if (status == AnimationStatus.reverse) {
       _dismissImmediately();
     }
   }
 
   void _dismissImmediately() {
-    if (!_overlayController.isShowing && _morphController.value == 0.0) {
+    if (!_isOverlayShowing && _morphController.value == 0.0) {
       return;
     }
     // Never call hide(), reset(), or setState() synchronously during
@@ -415,7 +480,10 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       return;
     }
     final wasClosing = _morphController.isClosing;
-    if (_overlayController.isShowing) {
+    final wasShowing = _isOverlayShowing;
+    if (_externalOverlayEntry != null) {
+      _removeExternalOverlay();
+    } else if (_overlayController.isShowing) {
       _overlayController.hide();
     }
     _morphController.reset();
@@ -435,6 +503,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _resetSubmenus();
     if (!wasClosing) {
       widget.onClose?.call();
+    }
+    if (wasShowing) {
+      widget.onDismissed?.call();
     }
     if (mounted) {
       setState(() {});
@@ -465,7 +536,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
         // Block trigger taps while menu is significantly open (unless closing,
         // so tapping a closing trigger immediately reopens with C0 continuity).
-        final isMenuBlocking = _overlayController.isShowing &&
+        final isMenuBlocking = _isOverlayShowing &&
             !_morphController.isClosing &&
             rawValue > 0.8;
 
@@ -510,7 +581,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         );
 
         final bool isMorphActive =
-            _overlayController.isShowing || _morphController.isShowing;
+            _isOverlayShowing || _morphController.isShowing;
 
         // Tactile detach and re-merge trigger visibility.
         //
@@ -620,6 +691,25 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
           );
         }
 
+        final Widget trigger = Transform.translate(
+          offset: Offset(pushDx, pushDy),
+          child: Transform.scale(
+            scaleX: triggerScaleX,
+            scaleY: triggerScaleY,
+            alignment: Alignment.center,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _handleTriggerPointerDown,
+              onPointerMove: _handleTriggerPointerMove,
+              onPointerUp: _handleTriggerPointerUp,
+              onPointerCancel: _handleTriggerPointerCancel,
+              child: triggerWidget,
+            ),
+          ),
+        );
+
+        if (_externalOverlayContext != null) return trigger;
+
         return OverlayPortal(
           controller: _overlayController,
           overlayChildBuilder: _buildMorphingOverlay,
@@ -627,22 +717,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
               ? OverlayChildLocation.rootOverlay
               : OverlayChildLocation.nearestOverlay,
           // Trigger — rides parallel ~183 ms catch recoil and wide splash!
-          child: Transform.translate(
-            offset: Offset(pushDx, pushDy),
-            child: Transform.scale(
-              scaleX: triggerScaleX,
-              scaleY: triggerScaleY,
-              alignment: Alignment.center,
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: _handleTriggerPointerDown,
-                onPointerMove: _handleTriggerPointerMove,
-                onPointerUp: _handleTriggerPointerUp,
-                onPointerCancel: _handleTriggerPointerCancel,
-                child: triggerWidget,
-              ),
-            ),
-          ),
+          child: trigger,
         );
       },
     );
@@ -655,7 +730,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       _openedOnPointerDown = false;
       return;
     }
-    if (_overlayController.isShowing &&
+    if (_isOverlayShowing &&
         !_morphController.isClosing &&
         _morphController.value > 0.1) {
       _closeMenu();
@@ -667,7 +742,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void _handleTriggerPointerDown(PointerDownEvent event) {
     if (!widget.enableContinuousSwipe) return;
 
-    if (_overlayController.isShowing &&
+    if (_isOverlayShowing &&
         !_morphController.isClosing &&
         _morphController.value > 0.1) {
       _closeMenu();
@@ -836,7 +911,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   /// closed; the next [_openMenu] resets it to zero.
   void setFollowOffset(Offset offset) {
     if (_followOffset == offset) return;
-    setState(() => _followOffset = offset);
+    _updateMenu(() => _followOffset = offset);
   }
 
   void _openMenu() {
@@ -857,12 +932,17 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _triggerBorderRadius = _triggerSize!.shortestSide / 2;
     _triggerGlobalPosition =
         renderBox.localToGlobal(Offset.zero); // store for screen bounds
-    final overlay =
-        Overlay.maybeOf(context, rootOverlay: widget.useRootOverlay);
+    final externalContext = _externalOverlayContext;
+    final overlay = Overlay.maybeOf(
+      externalContext ?? context,
+      rootOverlay: widget.useRootOverlay,
+    );
     final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
-    _triggerOverlayPosition = overlayBox != null
-        ? renderBox.localToGlobal(Offset.zero, ancestor: overlayBox)
-        : _triggerGlobalPosition;
+    _triggerOverlayPosition = overlayBox == null
+        ? _triggerGlobalPosition
+        : externalContext == null
+            ? renderBox.localToGlobal(Offset.zero, ancestor: overlayBox)
+            : overlayBox.globalToLocal(_triggerGlobalPosition);
     // A fresh open must never inherit a previous open's live anchor nudge.
     _followOffset = Offset.zero;
     // ...nor a previous open's submenu level.
@@ -943,13 +1023,12 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // 2. Clamping: calculate offsets to keep menu within screen bounds
     final clamp = _computeClampOffsets(menuHeight);
 
-    setState(() {
+    _updateMenu(() {
       _horizontalOffset = clamp.dx;
       _verticalOffset = clamp.dy;
     });
 
-    final bool wasInFlight =
-        _overlayController.isShowing && _morphController.isShowing;
+    final bool wasInFlight = _isOverlayShowing && _morphController.isShowing;
     final bool hasPrevPlatter = wasInFlight &&
         _lastPlatterRect != null &&
         _morphController.value > 0.005 &&
@@ -964,8 +1043,20 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         hasPrevPlatter ? _lastContentBlurSigma : null;
     _phaseResidualPush = wasInFlight ? _lastPushOffset : Offset.zero;
 
-    if (!_overlayController.isShowing) {
-      _overlayController.show();
+    if (externalContext == null) {
+      if (!_overlayController.isShowing) {
+        _overlayController.show();
+      }
+    } else if (_externalOverlayEntry == null && overlay != null) {
+      final entry = OverlayEntry(
+        builder: (overlayContext) => AnimatedBuilder(
+          animation: _morphController.animation,
+          builder: (overlayContext, _) =>
+              _buildMorphingOverlay(overlayContext),
+        ),
+      );
+      _externalOverlayEntry = entry;
+      overlay.insert(entry);
     }
     // GlassMorphController.open() uses 0.0 velocity — spring starts from rest
     // for a clean, smooth teardrop expansion with no artificial kick.
@@ -1005,7 +1096,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final screenSize = _viewportSize();
     final screenWidth = screenSize?.width ?? double.infinity;
     final screenHeight = screenSize?.height ?? double.infinity;
-    final flutterView = View.of(context);
+    final flutterView = View.of(_externalOverlayContext ?? context);
     final mqPadding = EdgeInsets.fromViewPadding(
       flutterView.padding,
       flutterView.devicePixelRatio,
@@ -1084,7 +1175,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final sourceOffset = _listRowTop(sourceIndex, sourceList) -
         (_scrollController.hasClients ? _scrollController.offset : 0.0);
     final list = _levelList(parent, _submenuStack.length + 1);
-    setState(() {
+    _updateMenu(() {
       _submenuStack.add(_SubmenuLevel(
         list: list,
         sourceIndex: sourceIndex,
@@ -1154,7 +1245,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void _popSubmenu() {
     if (_submenuStack.isEmpty || _contentMorph.isAnimating) return;
     _clearGlide();
-    setState(() {
+    _updateMenu(() {
       _cachedWrappedItems = null;
       _levelMorphPopping = true;
     });
@@ -1166,13 +1257,36 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     );
   }
 
+  void _hideOverlay() {
+    if (!_isOverlayShowing) return;
+    if (_externalOverlayEntry != null) {
+      _removeExternalOverlay();
+    } else {
+      _overlayController.hide();
+    }
+    // Reset screen-edge clamping offsets so stale values from a previous
+    // open position don't bleed into the next open cycle.
+    _horizontalOffset = 0.0;
+    _verticalOffset = 0.0;
+    _resetInterruptState();
+    _resetSubmenus();
+    _clearItemHeightCache();
+    widget.onDismissed?.call();
+  }
+
+  bool _popSubmenuFromController() {
+    if (_submenuStack.isEmpty || _contentMorph.isAnimating) return false;
+    _popSubmenu();
+    return true;
+  }
+
   /// Drives the stack through a level morph: the clamp offsets lerp from the
   /// level's old placement to its new one, and a finished pop removes its
   /// card's level.
   void _onContentMorphTick() {
     if (!mounted) return;
     final t = _kSubmenuMorphCurve.transform(_contentMorph.value);
-    setState(() {
+    _updateMenu(() {
       _horizontalOffset = lerpDouble(
         _contentMorphFromHOffset,
         _contentMorphToHOffset,
@@ -1199,7 +1313,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void _finishPopIfNeeded() {
     if (_levelMorphPopping && _contentMorph.value >= 1.0) {
       final removed = _submenuStack.last;
-      setState(() {
+      _updateMenu(() {
         _submenuStack.removeLast();
         _cachedWrappedItems = null;
         _levelMorphPopping = false;
@@ -1613,7 +1727,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   // ─── External glide (GlassMenuController.glideTo / endGlide) ────────────────
 
   bool _glideTo(Offset globalPosition) {
-    if (!_overlayController.isShowing || _morphController.isClosing) {
+    if (!_isOverlayShowing || _morphController.isClosing) {
       return false;
     }
     if (_contentMorph.isAnimating) {
@@ -1641,7 +1755,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   bool _endGlide() {
-    if (!_overlayController.isShowing) return false;
+    if (!_isOverlayShowing) return false;
     final index = _hoveredIndex;
     final pop = _glideOverParent;
     final committedPalette =
@@ -1666,7 +1780,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _cancelGlide() {
-    if (!_overlayController.isShowing) return;
+    if (!_isOverlayShowing) return;
     _clearGlide();
   }
 
@@ -1682,7 +1796,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _isDraggingNotifier.value = false;
     _hoveredIndex = null;
     _hoveredIndexNotifier.value = null;
-    if (_hasStretched) setState(() => _hasStretched = false);
+    if (_hasStretched) _updateMenu(() => _hasStretched = false);
   }
 
   /// The open stack's global rect at rest: the body plus every open card,
@@ -1711,7 +1825,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _closeMenu() {
-    if (!_overlayController.isShowing || _morphController.isClosing) return;
+    if (!_isOverlayShowing || _morphController.isClosing) return;
     final bool hasPrevPlatter = _morphController.isShowing &&
         _lastPlatterRect != null &&
         _morphController.value > 0.005 &&
@@ -1724,7 +1838,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         hasPrevPlatter ? _lastContentOpacity : null;
     final double? prevContentBlur =
         hasPrevPlatter ? _lastContentBlurSigma : null;
-    setState(() {
+    _updateMenu(() {
       _hoveredIndex = null;
       _isDragging = false;
     });
@@ -1934,7 +2048,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         final screenSize = _viewportSize();
         final screenWidth = screenSize?.width ?? double.infinity;
         final screenHeight = screenSize?.height ?? double.infinity;
-        final flutterView = View.of(context);
+        final flutterView = View.of(_externalOverlayContext ?? context);
         final mqPadding = EdgeInsets.fromViewPadding(
           flutterView.padding,
           flutterView.devicePixelRatio,
@@ -2412,7 +2526,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     if (widget.autoAdjustToScreen) {
       if (screenSize != null) {
-        final flutterView = View.of(context);
+        final flutterView = View.of(_externalOverlayContext ?? context);
         final mqPadding = EdgeInsets.fromViewPadding(
             flutterView.padding, flutterView.devicePixelRatio);
 
@@ -3329,7 +3443,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         x > widget.menuWidth + 100;
 
     if (_hasStretched != outsideBounds) {
-      setState(() => _hasStretched = outsideBounds);
+      _updateMenu(() => _hasStretched = outsideBounds);
     }
 
     int? detectedIndex;
