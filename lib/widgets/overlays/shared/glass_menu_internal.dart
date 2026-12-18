@@ -1478,7 +1478,14 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
           isTop ? 0.0 : _submenuStack[levelIndex + 1].sourceScrollOffset,
     );
     final fade = isTop ? _cardFade() : (glass: 1.0, text: 1.0);
-    final effectiveGlassFade = (fade.glass * rootCloseOpacity).clamp(0.0, 1.0);
+    // In Liquid Glass mode, keep the submenu card's glass matched to the
+    // parent menu's resting material during push/pop so both layers share the
+    // exact same GlassBackdropGroup blur/frost cache (no double-sampling and
+    // no mid-morph blur mismatch over the parent glass). Opaque cards still
+    // cross-fade their flat fill/border.
+    final effectiveGlassFade =
+        ((widget.opaqueColor == null ? 1.0 : fade.glass) * rootCloseOpacity)
+            .clamp(0.0, 1.0);
     final effectiveTextFade = (fade.text * rootCloseOpacity).clamp(0.0, 1.0);
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final glowColor = widget.glowColor ??
@@ -1575,7 +1582,10 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                 ),
                 ClipRRect(
                   borderRadius: shape.toBorderRadius() ?? BorderRadius.zero,
-                  child: child,
+                  child: Builder(
+                    builder: (context) =>
+                        GlassMaterializeScope.wrapContent(context, child),
+                  ),
                 ),
               ],
             ),
@@ -1604,30 +1614,33 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _morphStage(double from, double to) => Curves.easeOut
       .transform(((_contentMorph.value - from) / (to - from)).clamp(0.0, 1.0));
 
-  /// Fade of the top card. On push its rows arrive with the material (and
-  /// lead it, so the card never shows as an empty frosted panel); on pop the
-  /// material dissolves together with the rows (just behind them), so no
-  /// frame shows an empty frosted card blurring the returning parent rows.
+  /// Fade of the top card. On push the covered parent rows clear first and the
+  /// card's rows arrive immediately after; on pop the card's rows clear before
+  /// the opaque surface dissolves and before the covered parent rows return, so
+  /// the two sets of labels and icons never render on top of each other.
   ({double glass, double text}) _cardFade() {
     if (_levelMorphPopping) {
       return (
-        glass: 1.0 - _morphStage(0.0, 0.32),
-        text: 1.0 - _morphStage(0.0, 0.3),
+        glass: 1.0 - _morphStage(0.18, 0.42),
+        text: 1.0 - _morphStage(0.0, 0.22),
       );
     }
-    return (glass: _morphStage(0.0, 0.45), text: _morphStage(0.0, 0.3));
+    return (
+      glass: _morphStage(0.0, 0.28),
+      text: _morphStage(0.16, 0.38),
+    );
   }
 
   /// Opacity of the rows at [depth] that the card above it covers once
-  /// settled: they cross-fade out faster than the card's rows arrive, and
-  /// return as those clear on pop, so the two sets of labels never compete
-  /// and no frame shows an empty frosted card over hidden rows. Rows the card does not cover keep the usual dimming.
+  /// settled: strictly non-overlapping with [_cardFade].text so neither push
+  /// nor pop ever double-renders the source row or rows underneath the card.
+  /// Rows the card does not cover keep the usual dimming.
   double _coveredRowOpacity(int depth) {
     if (depth >= _submenuStack.length) return 1.0;
     if (depth < _submenuStack.length - 1) return 0.0;
     return _levelMorphPopping
-        ? _morphStage(0.1, 0.35)
-        : 1.0 - _morphStage(0.0, 0.15);
+        ? _morphStage(0.24, 0.45)
+        : 1.0 - _morphStage(0.0, 0.16);
   }
 
   /// Whether row [index] of the level at [depth] lies under the settled card
@@ -2298,7 +2311,77 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             ? LiquidMorphPhysics.computeCloseBlend(rawValue: rawValue)
             : state.blend;
 
+    // ── Submenu cards ─────────────────────────────────────────────────────
+    // Mounted as siblings of AdaptiveLiquidGlassLayer (not inside its
+    // LiquidGlassBlendGroup / RenderLiquidGlassLayer) so parent menu and
+    // submenu cards share the menu-local GlassBackdropGroup below, and lower
+    // levels clip out the region covered by higher cards so translucent fills
+    // and specular rims never double-stack (including over iOS PlatformViews
+    // where BackdropFilter blurs sit behind the Flutter overlay canvas).
+    final cardsOpacity = _morphController.isClosing
+        ? (state.contentOpacity * _closeStartContentOpacity)
+        : 1.0;
+    final double cardCloseScale =
+        (_morphController.isClosing && menuWidth > 0.0)
+            ? (currentWidth / menuWidth).clamp(0.20, 1.0)
+            : 1.0;
+    final Offset blobBCenter = Offset(
+      blobBLeft + currentWidth * 0.5,
+      blobBTop + currentHeight * 0.5,
+    );
+    final bool showSubmenuCards =
+        _submenuStack.isNotEmpty && cardsOpacity > 0.001;
+    final List<({
+      Rect rest,
+      Offset pos,
+      double? closeRadius,
+      _SubmenuCutout cutout,
+    })> cardLayouts = showSubmenuCards
+        ? List.generate(_submenuStack.length, (i) {
+            final cardRest = _cardFlightRect(i);
+            final Offset cardPos = _morphController.isClosing
+                ? (blobBCenter +
+                    (cardRest.center - restingRect.center) * cardCloseScale -
+                    Offset(
+                      cardRest.width * 0.5,
+                      cardRest.height * 0.5,
+                    ))
+                : cardRest.topLeft;
+            final double? cardCloseRadius = _morphController.isClosing
+                ? (currentRadius / cardCloseScale).clamp(
+                    widget.menuBorderRadius,
+                    math.min(cardRest.width, cardRest.height) * 0.5,
+                  )
+                : null;
+            final double visualScale = cardCloseScale *
+                lerpDouble(1.0, _kRecedeScale, _coverProgress(i + 1))!;
+            final Rect visualRect = _morphController.isClosing
+                ? Rect.fromCenter(
+                    center: blobBCenter +
+                        (cardRest.center - restingRect.center) * cardCloseScale,
+                    width: cardRest.width * visualScale,
+                    height: cardRest.height * visualScale,
+                  )
+                : _scaleLevelRect(cardRest, visualScale);
+            final double visualRadius =
+                (cardCloseRadius ?? widget.menuBorderRadius) * visualScale;
+            return (
+              rest: cardRest,
+              pos: cardPos,
+              closeRadius: cardCloseRadius,
+              cutout: _SubmenuCutout(rect: visualRect, radius: visualRadius),
+            );
+          })
+        : const [];
+    final bool useSubmenuCutout = showSubmenuCards &&
+        widget.opaqueColor == null &&
+        !_morphController.isClosing;
+    final List<_SubmenuCutout> parentCutouts = useSubmenuCutout
+        ? [for (final layout in cardLayouts) layout.cutout]
+        : const [];
+
     final overlay = Stack(
+      clipBehavior: Clip.none,
       children: [
         // Invisible full-screen tap-to-close barrier (inactive once closing so
         // tapping the trigger or another control mid-close responds immediately)
@@ -2326,144 +2409,131 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
         // ── Two-Blob Metaball Morphing (no fractional Opacity over layer!) ──
         Positioned.fill(
-          child: AdaptiveLiquidGlassLayer(
-            settings: effectiveSettings,
-            quality: effectiveQuality,
-            blendAmount: layerBlend,
-            platformViewBackdrop: widget.platformViewBackdrop,
-            child: Builder(
-              builder: (context) {
-                final blobs = Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // ─── Blob A: Centered Trigger Morph (MagicMorphView #2) ──
-                    if (showBlobA)
-                      Positioned(
-                        left: triggerCenter.dx -
-                            blobAWidth * 0.5 +
-                            anchorDriftX * (1.0 - openAnchorScale) * 0.5 +
-                            effectivePush.dx,
-                        top: triggerCenter.dy -
-                            blobAHeight * 0.5 +
-                            anchorDriftY * (1.0 - openAnchorScale) * 0.5 +
-                            effectivePush.dy,
-                        child: Transform.scale(
-                          scale: blobAScale,
-                          alignment: Alignment.center,
-                          child: GlassContainer(
-                            useOwnLayer: false,
-                            settings: effectiveSettings,
-                            quality: effectiveQuality,
-                            platformViewBackdrop: widget.platformViewBackdrop,
-                            width: blobAWidth,
-                            height: blobAHeight,
-                            shape: LiquidRoundedSuperellipse(
-                              borderRadius: blobARadius,
+          child: ClipPath(
+            clipBehavior:
+                parentCutouts.isNotEmpty ? Clip.antiAlias : Clip.none,
+            clipper: parentCutouts.isNotEmpty
+                ? _SubmenuCutoutClipper(cutouts: parentCutouts)
+                : null,
+            child: AdaptiveLiquidGlassLayer(
+              settings: effectiveSettings,
+              quality: effectiveQuality,
+              blendAmount: layerBlend,
+              platformViewBackdrop: widget.platformViewBackdrop,
+              child: Builder(
+                builder: (context) {
+                  final blobs = Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // ─── Blob A: Centered Trigger Morph (MagicMorphView #2) ──
+                      if (showBlobA)
+                        Positioned(
+                          left: triggerCenter.dx -
+                              blobAWidth * 0.5 +
+                              anchorDriftX * (1.0 - openAnchorScale) * 0.5 +
+                              effectivePush.dx,
+                          top: triggerCenter.dy -
+                              blobAHeight * 0.5 +
+                              anchorDriftY * (1.0 - openAnchorScale) * 0.5 +
+                              effectivePush.dy,
+                          child: Transform.scale(
+                            scale: blobAScale,
+                            alignment: Alignment.center,
+                            child: GlassContainer(
+                              useOwnLayer: false,
+                              settings: effectiveSettings,
+                              quality: effectiveQuality,
+                              platformViewBackdrop: widget.platformViewBackdrop,
+                              width: blobAWidth,
+                              height: blobAHeight,
+                              shape: LiquidRoundedSuperellipse(
+                                borderRadius: blobARadius,
+                              ),
                             ),
                           ),
                         ),
-                      ),
 
-                    // ── Blob B: Menu Body ───────────────────────────────────
-                    Positioned(
-                      left: blobBLeft,
-                      top: blobBTop,
-                      child: IgnorePointer(
-                        ignoring: clampedValue < 0.8,
-                        child: _buildMorphingContainer(
-                          state,
-                          clampedValue,
-                          currentWidth,
-                          currentHeight,
-                          currentRadius,
-                          effectiveQuality,
-                          effectiveSettings,
+                      // ── Blob B: Menu Body ───────────────────────────────────
+                      Positioned(
+                        left: blobBLeft,
+                        top: blobBTop,
+                        child: IgnorePointer(
+                          ignoring: clampedValue < 0.8,
+                          child: _buildMorphingContainer(
+                            state,
+                            clampedValue,
+                            currentWidth,
+                            currentHeight,
+                            currentRadius,
+                            effectiveQuality,
+                            effectiveSettings,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                );
+                    ],
+                  );
 
-                // Avoid nesting a duplicate LiquidGlassBlendGroup when
-                // AdaptiveLiquidGlassLayer (premium Impeller) already provides
-                // one, while still providing one for standard quality / tests.
-                final bool needsInnerBlendGroup = useBlendGroup &&
-                    LiquidGlassBlendGroup.maybeOf(context) == null;
-                final Widget blobsGrouped = needsInnerBlendGroup
-                    ? LiquidGlassBlendGroup(
-                        blend: layerBlend,
-                        child: blobs,
-                      )
-                    : blobs;
-
-                // ── Submenu cards ─────────────────────────────────────────
-                final cardsOpacity = _morphController.isClosing
-                    ? (state.contentOpacity * _closeStartContentOpacity)
-                    : 1.0;
-                final double cardCloseScale =
-                    (_morphController.isClosing && menuWidth > 0.0)
-                        ? (currentWidth / menuWidth).clamp(0.20, 1.0)
-                        : 1.0;
-                final Offset blobBCenter = Offset(
-                  blobBLeft + currentWidth * 0.5,
-                  blobBTop + currentHeight * 0.5,
-                );
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    blobsGrouped,
-                    if (_submenuStack.isNotEmpty && cardsOpacity > 0.001)
-                      for (var i = 0; i < _submenuStack.length; i++)
-                        Builder(
-                          builder: (context) {
-                            final cardRest = _cardFlightRect(i);
-                            final Offset cardPos = _morphController.isClosing
-                                ? (blobBCenter +
-                                    (cardRest.center - restingRect.center) *
-                                        cardCloseScale -
-                                    Offset(
-                                      cardRest.width * 0.5,
-                                      cardRest.height * 0.5,
-                                    ))
-                                : cardRest.topLeft;
-                            final double? cardCloseRadius =
-                                _morphController.isClosing
-                                    ? (currentRadius / cardCloseScale).clamp(
-                                        widget.menuBorderRadius,
-                                        math.min(
-                                              cardRest.width,
-                                              cardRest.height,
-                                            ) *
-                                            0.5,
-                                      )
-                                    : null;
-                            return Positioned(
-                              left: cardPos.dx,
-                              top: cardPos.dy,
-                              child: Transform.scale(
-                                scale: cardCloseScale,
-                                alignment: Alignment.center,
-                                child: IgnorePointer(
-                                  ignoring: clampedValue < 0.8 ||
-                                      _contentMorph.isAnimating,
-                                  child: _buildSubmenuCard(
-                                    i,
-                                    effectiveSettings,
-                                    effectiveQuality,
-                                    rootCloseOpacity: cardsOpacity,
-                                    borderRadiusOverride: cardCloseRadius,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                  ],
-                );
-              },
+                  // Avoid nesting a duplicate LiquidGlassBlendGroup when
+                  // AdaptiveLiquidGlassLayer (premium Impeller) already provides
+                  // one, while still providing one for standard quality / tests.
+                  final bool needsInnerBlendGroup = useBlendGroup &&
+                      LiquidGlassBlendGroup.maybeOf(context) == null;
+                  return needsInnerBlendGroup
+                      ? LiquidGlassBlendGroup(
+                          blend: layerBlend,
+                          child: blobs,
+                        )
+                      : blobs;
+                },
+              ),
             ),
           ),
         ),
+
+        if (showSubmenuCards)
+          for (var i = 0; i < cardLayouts.length; i++)
+            Builder(
+              builder: (context) {
+                final layout = cardLayouts[i];
+                final List<_SubmenuCutout> higherCutouts =
+                    useSubmenuCutout && i + 1 < cardLayouts.length
+                        ? [
+                            for (var j = i + 1; j < cardLayouts.length; j++)
+                              _SubmenuCutout(
+                                rect: cardLayouts[j].cutout.rect.shift(
+                                      -layout.pos,
+                                    ),
+                                radius: cardLayouts[j].cutout.radius,
+                              ),
+                          ]
+                        : const [];
+                return Positioned(
+                  left: layout.pos.dx,
+                  top: layout.pos.dy,
+                  child: ClipPath(
+                    clipBehavior:
+                        higherCutouts.isNotEmpty ? Clip.antiAlias : Clip.none,
+                    clipper: higherCutouts.isNotEmpty
+                        ? _SubmenuCutoutClipper(cutouts: higherCutouts)
+                        : null,
+                    child: Transform.scale(
+                      scale: cardCloseScale,
+                      alignment: Alignment.center,
+                      child: IgnorePointer(
+                        ignoring: clampedValue < 0.8 || _contentMorph.isAnimating,
+                        child: _buildSubmenuCard(
+                          i,
+                          effectiveSettings,
+                          effectiveQuality,
+                          rootCloseOpacity: cardsOpacity,
+                          borderRadiusOverride: layout.closeRadius,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
       ],
     );
 
@@ -2475,7 +2545,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // Floating popup overlays sit above the bars they morph out of and must
     // never join or hoist into an enclosing GlassBackdropGroup (even when
     // OverlayPortal reparents them inside a nested Navigator under an outer
-    // GlassScaffold).
+    // GlassScaffold). Starting a private menu-local group (`joinEnclosing:
+    // false`) isolates this overlay from the bars behind it while letting the
+    // menu body and its sibling submenu cards share a single backdrop sample.
     //
     // Escape does what a barrier tap does (see OverlayEscapeScope), so a menu
     // without a barrier leaves it to its external owner as well.
@@ -2487,7 +2559,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         child: Semantics(
           textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
           child: GlassBackdropGroup(
-            enabled: false,
+            enabled: true,
+            joinEnclosing: false,
             child: overlay,
           ),
         ),
@@ -3558,4 +3631,56 @@ class _GlassMenuHeaderItem extends GlassMenuItem {
             onTap: _noop);
 
   static void _noop() {}
+}
+
+class _SubmenuCutout {
+  const _SubmenuCutout({required this.rect, required this.radius});
+
+  final Rect rect;
+  final double radius;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _SubmenuCutout && rect == other.rect && radius == other.radius;
+
+  @override
+  int get hashCode => Object.hash(rect, radius);
+}
+
+/// Inverse-clips covering submenu cards out of the menu level beneath them
+/// using [PathFillType.evenOdd] with a slight inward inset so there is zero
+/// corner anti-aliasing seam and zero double-stacked tint/rim bleed-through.
+class _SubmenuCutoutClipper extends CustomClipper<Path> {
+  const _SubmenuCutoutClipper({required this.cutouts});
+
+  /// Inset strictly underneath the covering card's specular rim to prevent any
+  /// 0.5 px anti-aliasing gap along curved superellipse corners.
+  static const double _kEdgeInset = 0.75;
+
+  final List<_SubmenuCutout> cutouts;
+
+  @override
+  Path getClip(Size size) {
+    final path = Path()
+      ..addRect(Offset.zero & size)
+      ..fillType = PathFillType.evenOdd;
+    for (final cutout in cutouts) {
+      final insetRect = cutout.rect.deflate(_kEdgeInset);
+      if (insetRect.isEmpty) continue;
+      final insetRadius = math.max(0.0, cutout.radius - _kEdgeInset);
+      final shape = LiquidRoundedSuperellipse(borderRadius: insetRadius);
+      path.addPath(shape.getOuterPath(insetRect), Offset.zero);
+    }
+    return path;
+  }
+
+  @override
+  bool shouldReclip(_SubmenuCutoutClipper oldClipper) {
+    if (cutouts.length != oldClipper.cutouts.length) return true;
+    for (var i = 0; i < cutouts.length; i++) {
+      if (cutouts[i] != oldClipper.cutouts[i]) return true;
+    }
+    return false;
+  }
 }
