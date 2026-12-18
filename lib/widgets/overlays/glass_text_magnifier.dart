@@ -90,20 +90,15 @@ class GlassTextMagnifier extends StatefulWidget {
     MagnifierController controller,
     ValueNotifier<MagnifierInfo> magnifierInfo,
   ) {
-    if (kIsWeb) return null;
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.android:
-        return GlassTextMagnifier(
-          controller: controller,
-          magnifierInfo: magnifierInfo,
-        );
-      case TargetPlatform.fuchsia:
-      case TargetPlatform.linux:
-      case TargetPlatform.macOS:
-      case TargetPlatform.windows:
-        return null;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.iOS &&
+            defaultTargetPlatform != TargetPlatform.android)) {
+      return null;
     }
+    return GlassTextMagnifier(
+      controller: controller,
+      magnifierInfo: magnifierInfo,
+    );
   }
 
   /// Adaptive [TextMagnifierConfiguration] recommended as the default for
@@ -138,18 +133,11 @@ class GlassTextMagnifier extends StatefulWidget {
         MagnifierController controller,
         ValueNotifier<MagnifierInfo> magnifierInfo,
       ) {
-        if (mobileOnly) {
-          if (kIsWeb) return null;
-          switch (defaultTargetPlatform) {
-            case TargetPlatform.iOS:
-            case TargetPlatform.android:
-              break;
-            case TargetPlatform.fuchsia:
-            case TargetPlatform.linux:
-            case TargetPlatform.macOS:
-            case TargetPlatform.windows:
-              return null;
-          }
+        if (mobileOnly &&
+            (kIsWeb ||
+                (defaultTargetPlatform != TargetPlatform.iOS &&
+                    defaultTargetPlatform != TargetPlatform.android))) {
+          return null;
         }
         return GlassTextMagnifier(
           controller: controller,
