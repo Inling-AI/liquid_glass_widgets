@@ -793,7 +793,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
             placeholderStyle:
                 defaultPlaceholderStyle.merge(widget.placeholderStyle),
             padding: EdgeInsets.zero,
-            decoration: null,
+            decoration: const BoxDecoration(),
           ),
         ),
 
