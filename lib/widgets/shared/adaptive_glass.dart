@@ -234,8 +234,10 @@ class AdaptiveGlass extends StatelessWidget {
     // non-minimal tiers keep the full iOS 26/27 SDF rim/lighting optics while
     // using a live PlatformView-compatible bare ImageFilter.blur.
     // --------------------------------------------------------------------------
+    final platformResolvedSettings =
+        _resolvePlatformViewSettings(context, baseSettings);
     if (quality == GlassQuality.minimal) {
-      final minimalSettings = _withoutNativeMaterial(baseSettings);
+      final minimalSettings = _withoutNativeMaterial(platformResolvedSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
@@ -295,7 +297,8 @@ class AdaptiveGlass extends StatelessWidget {
     // --------------------------------------------------------------------------
     final accessibilityData = GlassAccessibilityData.of(context);
     if (accessibilityData.reduceTransparency) {
-      final accessibilitySettings = _withoutNativeMaterial(baseSettings);
+      final accessibilitySettings =
+          _withoutNativeMaterial(platformResolvedSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
@@ -356,22 +359,23 @@ class AdaptiveGlass extends StatelessWidget {
       // Standard; if the caller already knows they're on Standard, their values
       // must be passed through unchanged so tuning sliders take full effect.
       final bool skipNormalization = quality == GlassQuality.standard;
-      final standardSettings = _withoutNativeMaterial(baseSettings);
+      final standardSettings = _withoutNativeMaterial(platformResolvedSettings);
       // Over a PlatformView, the live BackdropFilter inside
       // LightweightLiquidGlass is the sole blur surface (no shader frost cloud
       // runs), so promote frost * frostOpacity into blur instead of
       // _withoutNativeMaterial's 0.25x GlassFrostBudget floor (#589). Keep
       // visibility un-baked so _RenderLightweightGlass scales effectiveBlur
       // linearly once across 0.0 <-> 1.0.
-      final platformSafeSettings = platformViewBackdrop &&
-              baseSettings.frost > 0
-          ? standardSettings.copyWith(
-              blur: math.max(
-                baseSettings.blur,
-                baseSettings.frost * baseSettings.frostOpacity.clamp(0.0, 1.0),
-              ),
-            )
-          : standardSettings;
+      final platformSafeSettings =
+          platformViewBackdrop && platformResolvedSettings.frost > 0
+              ? standardSettings.copyWith(
+                  blur: math.max(
+                    platformResolvedSettings.blur,
+                    platformResolvedSettings.frost *
+                        platformResolvedSettings.frostOpacity.clamp(0.0, 1.0),
+                  ),
+                )
+              : standardSettings;
 
       final LiquidGlassSettings normalizedSettings;
       if (skipNormalization) {
@@ -660,6 +664,36 @@ class AdaptiveGlass extends StatelessWidget {
         // 2. The glass on top; its translucency lets the pad dim it through.
         glass,
       ],
+    );
+  }
+
+  /// Smoked charcoal tints applied exclusively when `platformViewBackdrop`
+  /// is true in dark mode, matching native iOS Safari glass over light web
+  /// pages while leaving non-PlatformView dark presets untouched.
+  static const Color _platformViewDarkOverlayTint = Color(0x991E1F21);
+  static const Color _platformViewDarkControlTint = Color(0x80202124);
+
+  static bool _isUnmodifiedDarkPresetTint(Color color) {
+    return color.a == 0.0 ||
+        color == LiquidGlassSettings.ios27Dark.glassColor ||
+        color == LiquidGlassSettings.ios26Dark.glassColor ||
+        color == LiquidGlassSettings.classicDark.glassColor;
+  }
+
+  LiquidGlassSettings _resolvePlatformViewSettings(
+    BuildContext context,
+    LiquidGlassSettings baseSettings,
+  ) {
+    if (!platformViewBackdrop ||
+        baseSettings.bodyMode == GlassBodyMode.clear ||
+        GlassTheme.brightnessOf(context) != Brightness.dark ||
+        !_isUnmodifiedDarkPresetTint(baseSettings.glassColor)) {
+      return baseSettings;
+    }
+    return baseSettings.copyWith(
+      glassColor: allowElevation
+          ? _platformViewDarkControlTint
+          : _platformViewDarkOverlayTint,
     );
   }
 

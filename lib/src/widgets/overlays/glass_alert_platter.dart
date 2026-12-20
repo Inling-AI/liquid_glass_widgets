@@ -378,6 +378,7 @@ LiquidGlassSettings resolveGlassAlertPlatterSettings(
   if (explicit != null) return resolved;
 
   final style = GlassThemeHelpers.resolveStyle(context);
+  final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
 
   // On GlassQuality.minimal, _FrostedFallback paints glassColor directly over
   // BackdropFilter without Premium's frost cloud or Standard's ambient shade.
@@ -389,15 +390,37 @@ LiquidGlassSettings resolveGlassAlertPlatterSettings(
     );
   }
 
-  // On GlassQuality.standard, carry the preset's frost sigma into blur so
-  // alerts keep soft backdrop diffusion over live content.
+  // On GlassQuality.standard, lightweight_glass.frag lacks Premium's odd-row
+  // frost cloud (frost: 14, frostOpacity: 1.0) and luminance-weighted frost
+  // (frostWeight: 0.5, frostClamp: -0.45/-0.49). Preserve the full frost
+  // sigma on standard alerts, and boost ambient darkening + tint floor on
+  // dark ios26 (2% alpha) and ios27 (12% alpha) when using unmodified tints.
   if (effectiveQuality == GlassQuality.standard &&
       style != GlassStyle.classic) {
+    if (isDark) {
+      final defaultDarkTint = style == GlassStyle.ios26
+          ? LiquidGlassSettings.ios26Dark.glassColor
+          : LiquidGlassSettings.ios27Dark.glassColor;
+      if (resolved.glassColor == defaultDarkTint) {
+        return resolved.copyWith(
+          blur: 18.0,
+          ambientStrength: 0.75,
+          glassColor: style == GlassStyle.ios26
+              ? const Color(0x18FFFFFF)
+              : const Color(0x22FFFFFF),
+        );
+      }
+    }
     return resolved.copyWith(
       blur: math.max(resolved.blur, resolved.frost),
     );
   }
 
+  if (style == GlassStyle.ios26 &&
+      isDark &&
+      resolved.glassColor == LiquidGlassSettings.ios26Dark.glassColor) {
+    return resolved.copyWith(glassColor: const Color(0x05FFFFFF));
+  }
   return resolved;
 }
 

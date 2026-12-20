@@ -1,7 +1,6 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
-import '../constants/glass_defaults.dart';
 import '../src/renderer/liquid_glass_renderer.dart';
 import '../utils/glass_brightness.dart';
 import 'glass_interaction_settings.dart';
@@ -439,7 +438,7 @@ class GlassThemeVariant {
     settings: GlassThemeSettings(
       thickness: 10.0,
       blur: 8.0,
-      glassColor: GlassDefaults.ios27DarkTint,
+      glassColor: Color(0x1FFFFFFF), // GlassThemeSettings.ios27Dark's tint
     ),
     quality: GlassQuality.minimal,
     glowColors: GlassGlowColors.fallback,

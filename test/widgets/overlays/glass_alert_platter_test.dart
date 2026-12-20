@@ -358,22 +358,23 @@ void main() {
       expect(platterSettings(tester).frostOpacity, 1.0);
     });
 
-    testWidgets('dark alerts use charcoal platter tints', (tester) async {
+    testWidgets('iOS 26 dark alert uses the thin measured tint',
+        (tester) async {
       await pumpDialog(tester, GlassStyle.ios26, Brightness.dark);
-      final ios26Tint = platterSettings(tester).glassColor;
-      expect(ios26Tint, const Color(0x991E1F21));
-      expect(ios26Tint.computeLuminance(), lessThan(0.05));
-      await pumpDialog(tester, GlassStyle.ios27, Brightness.dark);
-      final ios27Tint = platterSettings(tester).glassColor;
-      expect(ios27Tint, LiquidGlassSettings.ios27Dark.glassColor);
-      expect(ios27Tint.computeLuminance(), lessThan(0.05));
+      expect(platterSettings(tester).glassColor, const Color(0x05FFFFFF));
     });
 
-    testWidgets('light alerts keep the shared platter preset', (tester) async {
+    testWidgets('other style/brightness keep the shared platter preset',
+        (tester) async {
       await pumpDialog(tester, GlassStyle.ios26, Brightness.light);
       expect(
         platterSettings(tester).glassColor,
         LiquidGlassSettings.ios26Light.glassColor,
+      );
+      await pumpDialog(tester, GlassStyle.ios27, Brightness.dark);
+      expect(
+        platterSettings(tester).glassColor,
+        LiquidGlassSettings.ios27Dark.glassColor,
       );
     });
 

@@ -201,7 +201,7 @@ class GlassThemeSettings {
   /// iOS 27 `glassEffect(.regular)` in the dark appearance, matching
   /// [LiquidGlassSettings.ios27Dark].
   static const GlassThemeSettings ios27Dark = GlassThemeSettings(
-    glassColor: GlassDefaults.ios27DarkTint,
+    glassColor: Color(0x1FFFFFFF),
     saturation: 1.4,
     blur: 0.6,
     blurWeight: 2.5,

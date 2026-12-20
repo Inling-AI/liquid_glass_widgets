@@ -18,84 +18,151 @@ double _contrastRatio(Color a, Color b) {
 
 void main() {
   testWidgets(
-      'ios27Dark keeps GlassDefaults.ios27DarkTint and active face optics on platters',
+      'non-PlatformView dark presets remain identical to upstream v1.31.0 defaults',
       (tester) async {
-    final (surface, platter) = await _resolve(
+    expect(LiquidGlassSettings.ios27Dark.glassColor, const Color(0x1FFFFFFF));
+    expect(GlassThemeSettings.ios27Dark.glassColor, const Color(0x1FFFFFFF));
+    expect(
+      GlassThemeVariant.minimalDark.settings!.glassColor,
+      const Color(0x1FFFFFFF),
+    );
+
+    final (ios27Surface, ios27Platter) = await _resolve(
       tester,
       const GlassThemeData.ios27(brightness: Brightness.dark),
     );
-    expect(surface, LiquidGlassSettings.ios27Dark);
-    expect(surface.glassColor, const Color(0x47202124));
-    expect(platter.glassColor, const Color(0x47202124));
-    expect(platter.frostOpacity, 1.0);
-    expect(platter.rimLight, surface.rimLight);
-    expect(platter.rimShade, surface.rimShade);
-    expect(resolveGlassFaceOptics(platter, 120).isActive, isTrue);
-    expect(resolveGlassFaceOptics(surface, 44).isActive, isTrue);
-  });
+    expect(ios27Surface, LiquidGlassSettings.ios27Dark);
+    expect(ios27Platter.glassColor, const Color(0x1FFFFFFF));
+    expect(ios27Platter.frostOpacity, 1.0);
+    expect(resolveGlassFaceOptics(ios27Platter, 120).isActive, isTrue);
 
-  testWidgets(
-      'ios26Dark unmodified overlay platter uses charcoal tint instead of white',
-      (tester) async {
-    final (_, platter) = await _resolve(
+    final (_, ios26Platter) = await _resolve(
       tester,
       const GlassThemeData.ios26(brightness: Brightness.dark),
     );
-    expect(platter.glassColor, const Color(0x991E1F21));
-    expect(platter.glassColor.computeLuminance(), lessThan(0.05));
-    expect(platter.frostOpacity, 1.0);
+    expect(ios26Platter.glassColor, LiquidGlassSettings.ios26Dark.glassColor);
+
+    // AdaptiveGlass with platformViewBackdrop == false leaves ios27Dark untouched.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: LiquidGlassWidgets.wrap(
+          theme: const GlassThemeData.ios27(brightness: Brightness.dark),
+          child: const AdaptiveGlass(
+            shape: LiquidRoundedSuperellipse(borderRadius: 24),
+            settings: LiquidGlassSettings.ios27Dark,
+            quality: GlassQuality.standard,
+            platformViewBackdrop: false,
+            allowElevation: false,
+            child: SizedBox(width: 160, height: 100),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final lw = tester.widget<LightweightLiquidGlass>(
+      find.byType(LightweightLiquidGlass),
+    );
+    expect(lw.settings!.glassColor, const Color(0x1FFFFFFF));
   });
 
   testWidgets(
-      'light, clear, explicit widget, and custom theme tints stay untouched',
+      'platformViewBackdrop dark AdaptiveGlass applies smoked charcoal only to unmodified adaptive presets',
       (tester) async {
-    final (light, lightPlatter) = await _resolve(
-      tester,
-      const GlassThemeData.ios27(brightness: Brightness.light),
-    );
-    expect(lightPlatter, light.copyWith(frostOpacity: 1.0));
-
-    const clearTint = Color(0x55667788);
-    const darkTheme = GlassThemeData.ios27(brightness: Brightness.dark);
-    final (_, clearPlatter) = await _resolve(
-      tester,
-      darkTheme.copyWith(
-        dark: darkTheme.dark.copyWith(
-          settings: const GlassThemeSettings(glassColor: clearTint, frost: 14),
-        ),
-      ),
-      fallback: const LiquidGlassSettings(bodyMode: GlassBodyMode.clear),
-    );
-    expect(clearPlatter.bodyMode, GlassBodyMode.clear);
-    expect(clearPlatter.glassColor, clearTint);
-
-    // Custom transparency slider overrides (strong 0.62 / clear 0.04) are not
-    // double-tinted or clamped away by resolveSettings.
-    for (final customTint in [
-      const Color(0x9E1F2024),
-      const Color(0x0A202124),
-    ]) {
-      final (_, sliderPlatter) = await _resolve(
-        tester,
-        darkTheme.copyWith(
-          dark: darkTheme.dark.copyWith(
-            settings: GlassThemeSettings.ios27Dark.copyWith(
-              glassColor: customTint,
+    Future<Color> resolveGlassColor({
+      required Brightness brightness,
+      required LiquidGlassSettings settings,
+      bool allowElevation = false,
+      bool platformViewBackdrop = true,
+      GlassQuality quality = GlassQuality.premium,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brightness == Brightness.dark
+              ? ThemeData.dark()
+              : ThemeData.light(),
+          home: LiquidGlassWidgets.wrap(
+            theme: GlassThemeData.ios27(brightness: brightness),
+            child: AdaptiveGlass(
+              shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+              settings: settings,
+              quality: quality,
+              allowElevation: allowElevation,
+              platformViewBackdrop: platformViewBackdrop,
+              child: const SizedBox(width: 120, height: 48),
             ),
           ),
         ),
       );
-      expect(sliderPlatter.glassColor, customTint);
+      await tester.pump();
+      return tester
+          .widget<LightweightLiquidGlass>(find.byType(LightweightLiquidGlass))
+          .settings!
+          .glassColor;
     }
 
-    const explicit = LiquidGlassSettings(glassColor: Color(0x40FF0000));
-    final (_, explicitPlatter) =
-        await _resolve(tester, darkTheme, explicit: explicit);
-    expect(explicitPlatter, same(explicit));
+    // Unmodified dark presets get Safari-matched smoked charcoal over PlatformViews.
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios27Dark,
+        allowElevation: false,
+      ),
+      const Color(0x991E1F21),
+    );
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios27Dark,
+        allowElevation: true,
+      ),
+      const Color(0x80202124),
+    );
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios26Dark,
+        allowElevation: false,
+      ),
+      const Color(0x991E1F21),
+    );
+
+    // Light mode, clear mode, and custom slider/explicit tints stay untouched.
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.light,
+        settings: LiquidGlassSettings.ios27Light,
+      ),
+      LiquidGlassSettings.ios27Light.glassColor,
+    );
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios27Dark.copyWith(
+          bodyMode: GlassBodyMode.clear,
+        ),
+      ),
+      LiquidGlassSettings.ios27Dark.glassColor,
+    );
+    for (final customTint in [
+      const Color(0x9E1F2024),
+      const Color(0x0AFFFFFF),
+      const Color(0x40FF0000),
+    ]) {
+      expect(
+        await resolveGlassColor(
+          brightness: Brightness.dark,
+          settings: LiquidGlassSettings.ios27Dark.copyWith(
+            glassColor: customTint,
+          ),
+        ),
+        customTint,
+      );
+    }
   });
 
   testWidgets(
-      'rendered ios27Dark menu and circular button over white WKWebView backdrop '
+      'rendered platformViewBackdrop dark menu and circular button over white '
       'maintain smoked charcoal readability and rim highlights',
       (tester) async {
     await tester.runAsync(LightweightLiquidGlass.preWarm);
@@ -136,7 +203,8 @@ void main() {
       );
     }
 
-    // 1. Dark menu platter (h = 120 pt) + circular button (44x44 pt) over white.
+    // 1. Dark menu platter (allowElevation: false, h = 120 pt) + 44x44 circular
+    // button (allowElevation: true, LiquidOval) over pure white WKWebView.
     final whiteImage = await capture(
       Stack(
         children: [
@@ -152,6 +220,7 @@ void main() {
                 frostOpacity: 1.0,
               ),
               quality: GlassQuality.premium,
+              allowElevation: false,
               platformViewBackdrop: true,
               child: const SizedBox.expand(),
             ),
@@ -165,6 +234,7 @@ void main() {
               shape: LiquidOval(),
               settings: LiquidGlassSettings.ios27Dark,
               quality: GlassQuality.premium,
+              allowElevation: true,
               platformViewBackdrop: true,
               child: SizedBox.expand(),
             ),
@@ -182,7 +252,7 @@ void main() {
     expect(
       menuContrast,
       greaterThanOrEqualTo(4.5),
-      reason: 'ios27Dark menu over white must meet WCAG AA '
+      reason: 'platformViewBackdrop dark menu over white must meet WCAG AA '
           '(color=$menuWhite, contrast=${menuContrast.toStringAsFixed(2)})',
     );
     // Still translucent smoked grey (not an opaque black slab).
@@ -193,13 +263,12 @@ void main() {
     expect(
       buttonContrast,
       greaterThanOrEqualTo(3.0),
-      reason: 'ios27Dark 44pt button over white must stay legible '
-          '(color=$buttonWhite, contrast=${buttonContrast.toStringAsFixed(2)})',
+      reason: 'platformViewBackdrop dark 44pt button over white must stay '
+          'legible (color=$buttonWhite, contrast=${buttonContrast.toStringAsFixed(2)})',
     );
     expect((buttonWhite.r * 255).round(), inInclusiveRange(115, 152));
 
-    // Verify top/bottom specular rim highlight is measurably brighter than
-    // the button interior (31890743 optics preserved).
+    // Verify top specular rim highlight is measurably brighter than interior.
     final buttonInteriorLuma = buttonWhite.computeLuminance();
     var maxButtonRimLuma = 0.0;
     for (var py = 58 * 3; py <= 64 * 3; py++) {
@@ -236,6 +305,7 @@ void main() {
                 frostOpacity: 1.0,
               ),
               quality: GlassQuality.premium,
+              allowElevation: false,
               platformViewBackdrop: true,
               child: const SizedBox.expand(),
             ),
