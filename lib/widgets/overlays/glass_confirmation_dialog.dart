@@ -871,7 +871,6 @@ class _GlassConfirmationMorphPresenterState
         GlassAccessibilityData.of(context).reduceTransparency;
     final bool usesLightweightGlass =
         effectiveQuality != GlassQuality.minimal &&
-            !widget.platformViewBackdrop &&
             !reduceTransparency &&
             !isPremium;
     final outerScope = GlassMaterializeScope.maybeOf(context);

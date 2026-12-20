@@ -113,13 +113,13 @@ class AdaptiveGlass extends StatelessWidget {
   /// Defaults to 0.0 (no glow).
   final double glowIntensity;
 
-  /// When true, this glass renders via the live `BackdropFilter` path (the
-  /// lightweight render) EVEN at [GlassQuality.premium] — because the premium
+  /// When true, this glass renders via [LightweightLiquidGlass] with live
+  /// `BackdropFilter` EVEN at [GlassQuality.premium] — because the premium
   /// shader samples a `toImageSync` texture, which cannot capture an iOS
-  /// PlatformView (map, video). Set this on glass directly over a PlatformView
-  /// so the live view shows through instead of a solid slab. Refraction is lost
-  /// (no texture), but rim/lighting and the live blur remain. Premium children
-  /// that refract Flutter content (e.g. the indicator) should NOT set this.
+  /// PlatformView (map, video, WebView). Set this on glass directly over a
+  /// PlatformView so the live view shows through instead of a solid slab while
+  /// preserving rim lighting and SDF optics. Premium children that refract
+  /// Flutter content (e.g. the indicator) should NOT set this.
   final bool platformViewBackdrop;
 
   /// Detects if Impeller rendering engine is active.
@@ -254,14 +254,12 @@ class AdaptiveGlass extends StatelessWidget {
     // ClipPath correctly clips ALL shape types (oval, superellipse, rect).
     // Zero fragment shader cost on any device.
     //
-    // platformViewBackdrop ALSO routes here: over a PlatformView only a live
-    // BackdropFilter samples the composited map. The premium/standard shaders
-    // read a captured backdrop that EXCLUDES the platform view (see
-    // canUsePremiumShader below), so they render inert there — the frost is the
-    // one tier that actually blurs over a PlatformView. This finally delivers
-    // the "live BackdropFilter path" the canUsePremiumShader comment promises.
+    // Note: platformViewBackdrop is NOT routed here; it flows down into
+    // LightweightLiquidGlass (with `canUsePremiumShader` guarded below) so
+    // non-minimal tiers keep the full iOS 26/27 SDF rim/lighting optics while
+    // using a live PlatformView-compatible bare ImageFilter.blur.
     // --------------------------------------------------------------------------
-    if (quality == GlassQuality.minimal || platformViewBackdrop) {
+    if (quality == GlassQuality.minimal) {
       final minimalSettings = _withoutNativeMaterial(baseSettings);
       return _wrapWithDecorations(
         context,
@@ -333,6 +331,7 @@ class AdaptiveGlass extends StatelessWidget {
           glowIntensity: glowIntensity,
           isAccessibilityFallback: true,
           isInteractive: isInteractive,
+          platformViewBackdrop: platformViewBackdrop,
           child: content,
         ),
       );
@@ -383,13 +382,28 @@ class AdaptiveGlass extends StatelessWidget {
       // must be passed through unchanged so tuning sliders take full effect.
       final bool skipNormalization = quality == GlassQuality.standard;
       final standardSettings = _withoutNativeMaterial(baseSettings);
+      // Over a PlatformView, the live BackdropFilter inside
+      // LightweightLiquidGlass is the sole blur surface (no shader frost cloud
+      // runs), so promote frost * frostOpacity into blur instead of
+      // _withoutNativeMaterial's 0.25x GlassFrostBudget floor (#589). Keep
+      // visibility un-baked so _RenderLightweightGlass scales effectiveBlur
+      // linearly once across 0.0 <-> 1.0.
+      final platformSafeSettings = platformViewBackdrop &&
+              baseSettings.frost > 0
+          ? standardSettings.copyWith(
+              blur: math.max(
+                baseSettings.blur,
+                baseSettings.frost * baseSettings.frostOpacity.clamp(0.0, 1.0),
+              ),
+            )
+          : standardSettings;
 
       final LiquidGlassSettings normalizedSettings;
       if (skipNormalization) {
-        normalizedSettings = standardSettings.copyWith(
-          glassColor: standardSettings.glassColor.withValues(
-            alpha: (standardSettings.glassColor.a *
-                    standardSettings.standardOpacityMultiplier)
+        normalizedSettings = platformSafeSettings.copyWith(
+          glassColor: platformSafeSettings.glassColor.withValues(
+            alpha: (platformSafeSettings.glassColor.a *
+                    platformSafeSettings.standardOpacityMultiplier)
                 .clamp(0.0, 1.0),
           ),
         );
@@ -399,14 +413,14 @@ class AdaptiveGlass extends StatelessWidget {
         // Light intensity scaled down (2D gradients look brighter than 3D speculars).
         // Transform raw fields (not effective*) so visibility stays un-baked on
         // the settings object and fades linearly once in LightweightLiquidGlass.
-        normalizedSettings = standardSettings.copyWith(
-          thickness:
-              (standardSettings.thickness * 0.4).clamp(0.0, double.infinity),
+        normalizedSettings = platformSafeSettings.copyWith(
+          thickness: (platformSafeSettings.thickness * 0.4)
+              .clamp(0.0, double.infinity),
           lightIntensity:
-              (standardSettings.lightIntensity * 0.6).clamp(0.0, 10.0),
-          glassColor: standardSettings.glassColor.withValues(
-            alpha: (standardSettings.glassColor.a *
-                    standardSettings.standardOpacityMultiplier)
+              (platformSafeSettings.lightIntensity * 0.6).clamp(0.0, 10.0),
+          glassColor: platformSafeSettings.glassColor.withValues(
+            alpha: (platformSafeSettings.glassColor.a *
+                    platformSafeSettings.standardOpacityMultiplier)
                 .clamp(0.0, 1.0),
           ),
         );
@@ -435,6 +449,7 @@ class AdaptiveGlass extends StatelessWidget {
           settings: effectiveSettings,
           densityFactor: 0.0, // Containers are never elevated
           glowIntensity: 0.0, // Containers don't glow
+          platformViewBackdrop: platformViewBackdrop,
           child: InheritedLiquidGlass(
             settings: effectiveSettings,
             quality: quality,
@@ -455,6 +470,7 @@ class AdaptiveGlass extends StatelessWidget {
         densityFactor: densityFactor, // 0.0 or 1.0 based on elevation
         glowIntensity:
             glowIntensity * 0.35, // Normalise additive glow to match Impeller
+        platformViewBackdrop: platformViewBackdrop,
         child: content,
       );
 

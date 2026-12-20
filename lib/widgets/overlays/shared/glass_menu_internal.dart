@@ -2721,9 +2721,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final a11y = GlassAccessibilityData.of(context);
     final bool usesLightweightGlass = widget.opaqueColor == null &&
         effectiveQuality != GlassQuality.minimal &&
-        !widget.platformViewBackdrop &&
         !a11y.reduceTransparency &&
         !(effectiveQuality == GlassQuality.premium &&
+            !widget.platformViewBackdrop &&
             ImageFilter.isShaderFilterSupported);
     final double bodyItemOpacity = usesLightweightGlass
         ? (platterGlassOpacity > 1e-4

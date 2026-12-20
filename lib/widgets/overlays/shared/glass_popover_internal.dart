@@ -1709,9 +1709,9 @@ class _GlassPopoverState extends State<GlassPopover>
     // Standard quality so content fades linearly instead of t^2.
     final bool usesLightweightGlass =
         effectiveQuality != GlassQuality.minimal &&
-            !widget.platformViewBackdrop &&
             !GlassAccessibilityData.of(context).reduceTransparency &&
             !(effectiveQuality == GlassQuality.premium &&
+                !widget.platformViewBackdrop &&
                 ImageFilter.isShaderFilterSupported);
     final double effectiveContentOpacity = usesLightweightGlass
         ? (platterGlassOpacity > 1e-4
