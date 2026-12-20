@@ -1515,7 +1515,11 @@ void main() {
     
     float ring    = (1.0 - smoothstep(uEdgeConfig.x - ringWindow, uEdgeConfig.x + ringWindow, rimDist))
                   * step(0.001, uEdgeConfig.x);
-    float fresnel = rimBase * 0.12 * uEdgeConfig.y + ring * 0.45;
+    bool hasNativeRim = (uRimConfig.x > 0.001 || uRimConfig.y > 0.001) && !isClearGlass;
+    float effectiveFresnelStrength = hasNativeRim
+        ? max(uEdgeConfig.y, 0.90)
+        : uEdgeConfig.y;
+    float fresnel = rimBase * 0.12 * effectiveFresnelStrength + ring * 0.45;
     finalColor.rgb = clamp(finalColor.rgb + vec3(fresnel), 0.0, 1.0);
 
     // iOS 27 rim light (uRimConfig.y): two lobes at the ends of the light
@@ -1550,16 +1554,17 @@ void main() {
             rimLight = uRimConfig.y * clearLobe * (clearLip + clearTail)
                      * (1.0 - bodyHairline);
         } else {
+            float rimLobe = max(lobe, 0.30);
             float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
             float core = exp(-inset / 1.5);
             float tail = exp(-inset / 8.0);
             float bodyLuma = clamp(dot(finalColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
             float ease = pow(1.0 - bodyLuma, 0.3);
             float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
-            float tailWeight = isClearIndicator ? 0.055 : 0.035;
+            float tailWeight = isClearIndicator ? 0.085 : 0.075;
             // The hairline itself stays dark; the highlight peaks just inside it.
-            rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
-                     * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+            rimLight = uRimConfig.y * indicatorRimBoost * rimLobe * ease
+                     * (0.32 * core + tailWeight * tail) * (1.0 - hairline);
         }
         finalColor.rgb = clamp(finalColor.rgb + vec3(rimLight), 0.0, 1.0);
     }

@@ -667,18 +667,14 @@ class AdaptiveGlass extends StatelessWidget {
     );
   }
 
-  /// Smoked charcoal tints applied exclusively when `platformViewBackdrop`
+  /// Smoked charcoal grounding applied exclusively when `platformViewBackdrop`
   /// is true in dark mode, matching native iOS Safari glass over light web
-  /// pages while leaving non-PlatformView dark presets untouched.
-  static const Color _platformViewDarkOverlayTint = Color(0x991E1F21);
-  static const Color _platformViewDarkControlTint = Color(0x80202124);
-
-  static bool _isUnmodifiedDarkPresetTint(Color color) {
-    return color.a == 0.0 ||
-        color == LiquidGlassSettings.ios27Dark.glassColor ||
-        color == LiquidGlassSettings.ios26Dark.glassColor ||
-        color == LiquidGlassSettings.classicDark.glassColor;
-  }
+  /// pages at every transparency-slider position while leaving
+  /// non-PlatformView dark presets and chromatic tints untouched.
+  static const Color _platformViewDarkOverlayRgb = Color(0xFF1E1F21);
+  static const Color _platformViewDarkControlRgb = Color(0xFF202124);
+  static const double _platformViewDarkOverlayMinAlpha = 0.58;
+  static const double _platformViewDarkControlMinAlpha = 0.48;
 
   LiquidGlassSettings _resolvePlatformViewSettings(
     BuildContext context,
@@ -686,15 +682,33 @@ class AdaptiveGlass extends StatelessWidget {
   ) {
     if (!platformViewBackdrop ||
         baseSettings.bodyMode == GlassBodyMode.clear ||
-        GlassTheme.brightnessOf(context) != Brightness.dark ||
-        !_isUnmodifiedDarkPresetTint(baseSettings.glassColor)) {
+        GlassTheme.brightnessOf(context) != Brightness.dark) {
       return baseSettings;
     }
-    return baseSettings.copyWith(
-      glassColor: allowElevation
-          ? _platformViewDarkControlTint
-          : _platformViewDarkOverlayTint,
-    );
+    final gc = baseSettings.glassColor;
+    final double chroma = math.max(gc.r, math.max(gc.g, gc.b)) -
+        math.min(gc.r, math.min(gc.g, gc.b));
+    // Preserve intentional chromatic tints (e.g. primary blue / destructive red).
+    if (chroma > 0.08) return baseSettings;
+
+    final double floorAlpha = allowElevation
+        ? _platformViewDarkControlMinAlpha
+        : _platformViewDarkOverlayMinAlpha;
+    final Color targetRgb = allowElevation
+        ? _platformViewDarkControlRgb
+        : _platformViewDarkOverlayRgb;
+    final double targetAlpha = math.max(gc.a, floorAlpha);
+    // Smoothly ground white/mid-grey tints (including slider interpolations
+    // between white-based presets and charcoal) while keeping already-dark RGB
+    // values (luminance <= 0.05) unchanged.
+    final double lum = gc.computeLuminance();
+    final double groundT =
+        lum <= 0.05 ? 0.0 : ((lum - 0.05) / 0.20).clamp(0.0, 1.0);
+    final Color groundedRgb =
+        gc.a == 0.0 ? targetRgb : Color.lerp(gc, targetRgb, groundT)!;
+    final Color resolvedColor = groundedRgb.withValues(alpha: targetAlpha);
+    if (resolvedColor == gc) return baseSettings;
+    return baseSettings.copyWith(glassColor: resolvedColor);
   }
 
   /// Extracts a [BorderRadius] from a [LiquidShape] for shadow decoration.

@@ -67,7 +67,7 @@ void main() {
   });
 
   testWidgets(
-      'platformViewBackdrop dark AdaptiveGlass applies smoked charcoal only to unmodified adaptive presets',
+      'platformViewBackdrop dark AdaptiveGlass grounds white and mid-grey low-chroma tints while preserving strong dark, chromatic, clear, and light tints',
       (tester) async {
     Future<Color> resolveGlassColor({
       required Brightness brightness,
@@ -101,14 +101,15 @@ void main() {
           .glassColor;
     }
 
-    // Unmodified dark presets get Safari-matched smoked charcoal over PlatformViews.
+    // White-based dark presets and mid-slider white/grey interpolations are
+    // continuously grounded to charcoal with readability alpha floors.
     expect(
       await resolveGlassColor(
         brightness: Brightness.dark,
         settings: LiquidGlassSettings.ios27Dark,
         allowElevation: false,
       ),
-      const Color(0x991E1F21),
+      const Color(0xFF1E1F21).withValues(alpha: 0.58),
     );
     expect(
       await resolveGlassColor(
@@ -116,7 +117,7 @@ void main() {
         settings: LiquidGlassSettings.ios27Dark,
         allowElevation: true,
       ),
-      const Color(0x80202124),
+      const Color(0xFF202124).withValues(alpha: 0.48),
     );
     expect(
       await resolveGlassColor(
@@ -124,10 +125,36 @@ void main() {
         settings: LiquidGlassSettings.ios26Dark,
         allowElevation: false,
       ),
-      const Color(0x991E1F21),
+      const Color(0xFF1E1F21).withValues(alpha: 0.58),
+    );
+    for (final thinOrGreyTint in [
+      const Color(0x0AFFFFFF),
+      const Color(0x668F9092),
+    ]) {
+      final grounded = await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios27Dark.copyWith(
+          glassColor: thinOrGreyTint,
+        ),
+        allowElevation: false,
+      );
+      expect(grounded.computeLuminance(), lessThan(0.05));
+      expect(grounded.a, closeTo(0.58, 1e-3));
+    }
+
+    // Stronger dark charcoal tints (> floor alpha) pass through monotonically.
+    expect(
+      await resolveGlassColor(
+        brightness: Brightness.dark,
+        settings: LiquidGlassSettings.ios27Dark.copyWith(
+          glassColor: const Color(0xAD1F2024),
+        ),
+        allowElevation: false,
+      ),
+      const Color(0xAD1F2024),
     );
 
-    // Light mode, clear mode, and custom slider/explicit tints stay untouched.
+    // Light mode, clear mode, and chromatic tints stay untouched.
     expect(
       await resolveGlassColor(
         brightness: Brightness.light,
@@ -144,19 +171,18 @@ void main() {
       ),
       LiquidGlassSettings.ios27Dark.glassColor,
     );
-    for (final customTint in [
-      const Color(0x9E1F2024),
-      const Color(0x0AFFFFFF),
+    for (final chromaticTint in [
       const Color(0x40FF0000),
+      const Color(0xD90088FF),
     ]) {
       expect(
         await resolveGlassColor(
           brightness: Brightness.dark,
           settings: LiquidGlassSettings.ios27Dark.copyWith(
-            glassColor: customTint,
+            glassColor: chromaticTint,
           ),
         ),
-        customTint,
+        chromaticTint,
       );
     }
   });

@@ -404,8 +404,9 @@ void main() {
   float adaptiveStrength = mix(1.2, 0.8, uBackdropLuma);
   float effectiveFresnelStrength = isClearGlass
       ? 0.0
-      : (hasNativeRim ? max(uFresnelStrength, 0.25) : uFresnelStrength);
-  float fresnel = (1.0 - normalZ) * borderMask * 0.10 * adaptiveStrength * effectiveFresnelStrength;
+      : (hasNativeRim ? max(uFresnelStrength, 1.35) : uFresnelStrength);
+  float fresnelBand = max(borderMask, smoothstep(2.5, 0.0, distFromEdge) * 0.55);
+  float fresnel = (1.0 - normalZ) * fresnelBand * 0.10 * adaptiveStrength * effectiveFresnelStrength;
 
   // Native iOS 26 / iOS 27 rim light (soft cos³ lobe at ends of light axis, inset
   // with core + tail) and iOS 27 rim shade (dark hairline across light axis),
@@ -443,11 +444,11 @@ void main() {
       float hairlineGate = isClearGlass
           ? (1.0 - clearSideHairline)
           : (1.0 - hairline * step(0.001, uRimShade));
-      float nativeRimBright = 0.28 + 0.14 * uRimLight * lobe
+      float nativeRimBright = 0.55 + 0.35 * uRimLight * lobe
                             + totalSpecular * kRimSpecularMix
                             + thicknessOffset * 0.06 + densityFactor * 0.04;
       rimColorBase = vec3(clamp(nativeRimBright, 0.0, 1.0));
-      float nativeRimFade = mix(0.32, 0.08, step(0.5, uBackdropLuma));
+      float nativeRimFade = mix(0.46, 0.24, step(0.5, uBackdropLuma));
       float nativeRimAlpha = isClearGlass
           ? 0.0
           : (0.42 + 0.20 * uRimLight * lobe + totalSpecular * kRimAlphaSpecular)
@@ -467,9 +468,10 @@ void main() {
           float inset = max(distFromEdge - 0.75, 0.0);
           float core  = exp(-inset / 1.5);
           float tail  = exp(-inset / 5.5);
-          float ease  = mix(0.92, 0.58, step(0.5, uBackdropLuma));
+          float rimLobe = max(lobe, 0.32);
+          float ease  = mix(1.05, 0.78, step(0.5, uBackdropLuma));
           nativeRimLight = clamp(
-              uRimLight * lobe * ease * (0.165 * core + 0.038 * tail) * hairlineGate,
+              uRimLight * rimLobe * ease * (0.34 * core + 0.09 * tail) * hairlineGate,
               0.0,
               1.0);
         }
