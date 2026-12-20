@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../constants/glass_defaults.dart';
 import '../liquid_glass_setup.dart';
 import '../src/renderer/liquid_glass_renderer.dart';
 import '../types/glass_quality.dart';
@@ -17,6 +18,13 @@ import 'glass_theme_settings.dart';
 /// Helper functions for working with Glass Theme.
 class GlassThemeHelpers {
   GlassThemeHelpers._();
+
+  // Low-chroma charcoal tint for unmodified dark overlay platters that do not
+  // carry ios27Dark's charcoal + uFace dark-smoke optics (e.g. ios26Dark's
+  // translucent white 0x19FFFFFF or unconfigured fallbacks). Preserving
+  // GlassDefaults.ios27DarkTint keeps resolveGlassFaceOptics active on both
+  // Impeller Premium and Lightweight PATH B (~#707070 / 4.5:1 on white).
+  static const _darkPlatterFallbackTint = Color(0x991E1F21);
 
   /// Retrieves the theme data from the widget tree.
   ///
@@ -384,32 +392,39 @@ class GlassThemeHelpers {
     //    sheet `refractiveIndex: 0.15`) are preserved.
     final themeData = GlassThemeData.of(context);
     final themeOverride = themeData.settingsFor(context);
-    if (themeOverride == null) {
-      return applyMinimalOverlayFloor(fallback, resolvedThemeData: themeData);
-    }
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-    if (themeData.style == GlassStyle.classic &&
-        fallback != const LiquidGlassSettings()) {
-      final classicBaseline = isDark
+    final surfaceBaseline = switch (themeData.style) {
+      GlassStyle.ios27 =>
+        isDark ? GlassThemeSettings.ios27Dark : GlassThemeSettings.ios27Light,
+      GlassStyle.ios26 =>
+        isDark ? GlassThemeSettings.ios26Dark : GlassThemeSettings.ios26Light,
+      GlassStyle.classic => isDark
           ? GlassThemeSettings.classicDark
-          : GlassThemeSettings.classicLight;
-      return applyMinimalOverlayFloor(
-        themeOverride.applyDeltaTo(fallback, classicBaseline),
-        resolvedThemeData: themeData,
-        resolvedIsDark: isDark,
-      );
+          : GlassThemeSettings.classicLight,
+    };
+    LiquidGlassSettings resolved = fallback;
+    if (themeOverride != null) {
+      if (themeData.style == GlassStyle.classic &&
+          fallback != const LiquidGlassSettings()) {
+        resolved = themeOverride.applyDeltaTo(fallback, surfaceBaseline);
+      } else {
+        resolved = themeOverride.applyTo(fallback);
+      }
     }
-    LiquidGlassSettings resolved = themeOverride.applyTo(fallback);
     if (isOverlayPlatter &&
+        isDark &&
+        resolved.bodyMode != GlassBodyMode.clear) {
+      final hasCustomThemeTint = themeOverride?.glassColor != null &&
+          themeOverride!.glassColor != surfaceBaseline.glassColor;
+      if (!hasCustomThemeTint &&
+          resolved.glassColor != GlassDefaults.ios27DarkTint) {
+        resolved = resolved.copyWith(glassColor: _darkPlatterFallbackTint);
+      }
+    }
+    if (isOverlayPlatter &&
+        themeOverride != null &&
         themeData.style != GlassStyle.classic &&
         resolved.frost > 0) {
-      final surfaceBaseline = themeData.style == GlassStyle.ios27
-          ? (isDark
-              ? GlassThemeSettings.ios27Dark
-              : GlassThemeSettings.ios27Light)
-          : (isDark
-              ? GlassThemeSettings.ios26Dark
-              : GlassThemeSettings.ios26Light);
       // Native iOS 26 / iOS 27 floating overlay platters (_UIContextMenuPlatterView
       // and _UISheetPresentationController) use the full frosted cloud
       // (`frostOpacity: 1.0`) so sharp background text does not ghost through

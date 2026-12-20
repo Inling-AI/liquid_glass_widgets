@@ -1080,10 +1080,10 @@ void main() {
         expect(p120Peak, greaterThan(p120White));
 
         // h = 120 pt standalone standard (no backgroundKey → PATH B linear
-        // premultiplied dark smoke) retains its 0.60..0.35 uFace.z calibration
-        // (~31 over black, ~145 over white).
-        expect(rgbSplit(56, 304).$1, inInclusiveRange(25, 38));
-        expect(rgbSplit(344, 304).$1, inInclusiveRange(135, 158));
+        // premultiplied dark smoke with charcoal ios27DarkTint 0x47202124:
+        // ~18 over black, ~112 over white for >= 4.5:1 WCAG AA contrast).
+        expect(rgbSplit(56, 304).$1, inInclusiveRange(12, 26));
+        expect(rgbSplit(344, 304).$1, inInclusiveRange(102, 126));
 
         // Saturated coral (235, 117, 97) stays extended-range before roll-off
         // scaling (~209, 100, 82 rather than pre-clamped ~179 red).

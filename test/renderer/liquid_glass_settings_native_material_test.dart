@@ -5,6 +5,8 @@
 // the matching GlassThemeSettings overrides, and the ios27Light / ios27Dark
 // presets.
 
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/src/engine/liquid_glass_settings.dart';
 import 'package:liquid_glass_widgets/theme/glass_theme_settings.dart';
@@ -249,6 +251,7 @@ void main() {
 
     test('dark holds light detail from going lighter than the cloud', () {
       const s = LiquidGlassSettings.ios27Dark;
+      expect(s.glassColor, const Color(0x47202124));
       expect(s.frost, greaterThan(0));
       expect(s.frostClamp, lessThan(0));
       expect(s.frostWeight, lessThan(1));

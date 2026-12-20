@@ -26,8 +26,9 @@ void main() {
       expect(light, GlassThemeSettings.ios27Light.glassColor);
       expect(dark, GlassThemeSettings.ios27Dark.glassColor);
       for (final c in [light, dark]) {
-        expect(c.r, c.g, reason: 'no colour cast');
-        expect(c.g, c.b, reason: 'no colour cast');
+        final maxC = [c.r, c.g, c.b].reduce((a, b) => a > b ? a : b);
+        final minC = [c.r, c.g, c.b].reduce((a, b) => a < b ? a : b);
+        expect(maxC - minC, lessThanOrEqualTo(0.02), reason: 'no colour cast');
       }
     });
   });
@@ -144,8 +145,8 @@ void main() {
     test(
         'applyMinimalOpacityFloor keeps dark surfaces dark and light surfaces light',
         () {
-      // Dark mode: translucent white ios27Dark tint must become dark charcoal,
-      // NOT opaque white (which would make white text illegible).
+      // Dark mode: translucent ios27Dark charcoal tint must lift to a darker
+      // charcoal floor, NOT opaque white (which would make white text illegible).
       final darkLifted = GlassThemeHelpers.applyMinimalOpacityFloor(
         LiquidGlassSettings.ios27Dark.glassColor,
         isDark: true,
