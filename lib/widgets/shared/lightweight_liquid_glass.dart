@@ -66,6 +66,7 @@ class LightweightLiquidGlass extends StatefulWidget {
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
     this.backgroundKey,
+    this.platformViewBackdrop = false,
     super.key,
   });
 
@@ -78,6 +79,7 @@ class LightweightLiquidGlass extends StatefulWidget {
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
     this.backgroundKey,
+    this.platformViewBackdrop = false,
     super.key,
   }) : settings = null;
 
@@ -123,6 +125,11 @@ class LightweightLiquidGlass extends StatefulWidget {
 
   /// Optional background capture key.
   final GlobalKey? backgroundKey;
+
+  /// Whether this surface sits over a platform view (e.g. an iOS WebView or
+  /// map), requiring a null shared `backdropKey`, `ClipRRect` forwarding off-web
+  /// for [LiquidOval], and an unwrapped `ImageFilter.blur`.
+  final bool platformViewBackdrop;
 
   // Cache the FragmentProgram (compiled shader code) globally
   static ui.FragmentProgram? _cachedProgram;
@@ -542,7 +549,10 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       backdropLuma: backdropLuma,
       backgroundImage: _backgroundImage,
       backgroundKey: widget.backgroundKey,
-      backdropKey: GlassBackdropGroup.keyOf(context),
+      backdropKey: widget.platformViewBackdrop
+          ? null
+          : GlassBackdropGroup.keyOf(context),
+      platformViewBackdrop: widget.platformViewBackdrop,
       // Always keep GlassControlledOpacity mounted so element identity stays
       // stable across visibility transitions (1.0 ↔ <1.0) with zero compositing
       // flag overhead at 1.0 or 0.0, and inside BackdropFilterLayer when
@@ -563,7 +573,13 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
     if (useWebOvalClip && widget.shape is LiquidOval) {
       return ClipOval(child: effect);
     }
-    final shapeRadius = widget.shape.toBorderRadius();
+    // LiquidOval has no toBorderRadius(), so resolve it to a finite capsule
+    // radius when floating over an iOS PlatformView so Flutter PR #177551
+    // forwards the clip and prevents rectangular blur bleed.
+    final shapeRadius =
+        widget.platformViewBackdrop && widget.shape is LiquidOval
+            ? BorderRadius.circular(GlassDefaults.capsuleRadius)
+            : widget.shape.toBorderRadius();
     if (shapeRadius != null) {
       return ClipRRect(borderRadius: shapeRadius, child: effect);
     }
@@ -587,6 +603,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
     this.backgroundImage,
     this.backgroundKey,
     this.backdropKey,
+    this.platformViewBackdrop = false,
     required super.child,
   });
 
@@ -601,6 +618,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
   final ui.Image? backgroundImage;
   final GlobalKey? backgroundKey;
   final BackdropKey? backdropKey;
+  final bool platformViewBackdrop;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
@@ -616,6 +634,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       backgroundImage: backgroundImage,
       backgroundKey: backgroundKey,
       backdropKey: backdropKey,
+      platformViewBackdrop: platformViewBackdrop,
     );
   }
 
@@ -635,7 +654,8 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       ..backdropLuma = backdropLuma
       ..backgroundImage = backgroundImage
       ..backgroundKey = backgroundKey
-      ..backdropKey = backdropKey;
+      ..backdropKey = backdropKey
+      ..platformViewBackdrop = platformViewBackdrop;
   }
 }
 
@@ -654,6 +674,7 @@ class _RenderLightweightGlass extends RenderProxyBox
     ui.Image? backgroundImage,
     GlobalKey? backgroundKey,
     BackdropKey? backdropKey,
+    bool platformViewBackdrop = false,
   })  : _shader = shader,
         _settings = settings,
         _shape = shape,
@@ -665,6 +686,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         _backgroundImage = backgroundImage,
         _backgroundKey = backgroundKey,
         _backdropKey = backdropKey,
+        _platformViewBackdrop = platformViewBackdrop,
         _cachedLightCos = math.cos(settings.lightAngle),
         _cachedLightSin = -math.sin(settings.lightAngle);
 
@@ -795,6 +817,14 @@ class _RenderLightweightGlass extends RenderProxyBox
     markNeedsPaint();
   }
 
+  bool _platformViewBackdrop;
+  set platformViewBackdrop(bool value) {
+    if (_platformViewBackdrop == value) return;
+    _platformViewBackdrop = value;
+    _cachedBlurFilter = null;
+    markNeedsPaint();
+  }
+
   final LayerHandle<BackdropFilterLayer> _backdropLayerHandle =
       LayerHandle<BackdropFilterLayer>();
 
@@ -841,7 +871,11 @@ class _RenderLightweightGlass extends RenderProxyBox
       return _cachedBlurFilter!;
     }
 
-    if ((sat - 1.0).abs() <= 0.01) {
+    // On iOS, Flutter's platform_view_layer_conversion.mm only applies a
+    // BackdropFilter over a UiKitView when `filter->asBlur()` succeeds
+    // (flutter/flutter#138443). Skip the ImageFilter.compose saturation pass
+    // whenever `_platformViewBackdrop` is true so live blur keeps working.
+    if (_platformViewBackdrop || (sat - 1.0).abs() <= 0.01) {
       _cachedBlurFilter = ui.ImageFilter.blur(
         sigmaX: blurSigma,
         sigmaY: blurSigma,

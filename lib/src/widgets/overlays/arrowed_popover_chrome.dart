@@ -159,7 +159,6 @@ SpringDescription arrowedPopoverSpring({
       : baseSettings;
 
   final bool usesLightweightGlass = effectiveQuality != GlassQuality.minimal &&
-      !platformViewBackdrop &&
       !reduceTransparency &&
       !usesPremiumPipeline;
 

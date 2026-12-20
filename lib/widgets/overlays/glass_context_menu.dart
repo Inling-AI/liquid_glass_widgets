@@ -261,6 +261,7 @@ class GlassContextMenu extends StatefulWidget {
     this.backgroundColor,
     this.settings,
     this.quality,
+    this.platformViewBackdrop = false,
     this.backdropBlur = 0.0,
     this.barrierColor,
     this.menuWidth = 250.0,
@@ -323,6 +324,11 @@ class GlassContextMenu extends StatefulWidget {
 
   /// Glass quality tier for rendering the action platter.
   final GlassQuality? quality;
+
+  /// When true (typically over an iOS PlatformView), forwards
+  /// `platformViewBackdrop` to the platter's [GlassContainer.card] so it keeps
+  /// live blur and rim optics over the PlatformView.
+  final bool platformViewBackdrop;
 
   /// Amount of gaussian blur applied to the backdrop when opened.
   final double backdropBlur;
@@ -413,6 +419,7 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
       backgroundColor: widget.backgroundColor,
       settings: widget.settings,
       quality: widget.quality,
+      platformViewBackdrop: widget.platformViewBackdrop,
       backdropBlur: widget.backdropBlur,
       barrierColor: widget.barrierColor,
       menuWidth: widget.menuWidth,
@@ -509,6 +516,7 @@ Future<T?> showGlassContextMenu<T>({
   Color? backgroundColor,
   LiquidGlassSettings? settings,
   GlassQuality? quality,
+  bool platformViewBackdrop = false,
   double backdropBlur = 0.0,
   Color? barrierColor,
   double menuWidth = 250.0,
@@ -538,6 +546,7 @@ Future<T?> showGlassContextMenu<T>({
       backgroundColor: backgroundColor,
       glassSettings: settings,
       quality: quality,
+      platformViewBackdrop: platformViewBackdrop,
       backdropBlur: backdropBlur,
       scrimColor: barrierColor,
       menuWidth: menuWidth,
@@ -614,6 +623,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     this.backgroundColor,
     this.glassSettings,
     this.quality,
+    this.platformViewBackdrop = false,
     required this.backdropBlur,
     this.scrimColor,
     required this.menuWidth,
@@ -637,6 +647,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   final Color? backgroundColor;
   final LiquidGlassSettings? glassSettings;
   final GlassQuality? quality;
+  final bool platformViewBackdrop;
   final double backdropBlur;
   final CapturedModalThemes capturedThemes;
   final bool capturedReduceMotion;
@@ -783,6 +794,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
       backgroundColor: backgroundColor,
       settings: glassSettings,
       quality: quality,
+      platformViewBackdrop: platformViewBackdrop,
       backdropBlur: backdropBlur,
       scrimColor: scrimColor,
       menuWidth: menuWidth,
@@ -809,6 +821,7 @@ class _GlassContextMenuRouteStatic extends StatefulWidget {
     this.backgroundColor,
     this.settings,
     this.quality,
+    this.platformViewBackdrop = false,
     required this.backdropBlur,
     this.scrimColor,
     required this.menuWidth,
@@ -829,6 +842,7 @@ class _GlassContextMenuRouteStatic extends StatefulWidget {
   final Color? backgroundColor;
   final LiquidGlassSettings? settings;
   final GlassQuality? quality;
+  final bool platformViewBackdrop;
   final double backdropBlur;
   final Color? scrimColor;
   final double menuWidth;
@@ -1069,6 +1083,57 @@ class _GlassContextMenuRouteStaticState
       final Color effectivePlatterBorder =
           platterBorder.withValues(alpha: platterBorder.a * effectiveGlass);
 
+      final Widget platterInner = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            side: BorderSide(color: effectivePlatterBorder, width: 0.5),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: _kPlatterInset),
+          child: GlassMenuScope(
+            closeMenu: () {
+              final navigator = Navigator.maybeOf(context, rootNavigator: true);
+              if (navigator != null && navigator.canPop()) {
+                navigator.pop();
+              }
+            },
+            isInteractive: !isMeasurement,
+            glideRegistry: isMeasurement ? null : _glideRegistry,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < widget.actions.length; i++)
+                  Padding(
+                    key: isMeasurement ? null : _actionKeys[i],
+                    padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(21.0),
+                        color: !isMeasurement && _hoveredIndex == i
+                            ? (widget.actions[i] is GlassContextMenuAction &&
+                                    (widget.actions[i]
+                                            as GlassContextMenuAction)
+                                        .isDestructive
+                                ? CupertinoColors.destructiveRed
+                                    .withValues(alpha: 0.16)
+                                : (isDark
+                                        ? CupertinoColors.white
+                                        : CupertinoColors.black)
+                                    .withValues(alpha: isDark ? 0.12 : 0.08))
+                            : const Color(0x00000000),
+                      ),
+                      child: widget.actions[i],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
       final Widget platterCard = GlassContainer.card(
         useOwnLayer: true,
         padding: EdgeInsets.zero,
@@ -1076,63 +1141,16 @@ class _GlassContextMenuRouteStaticState
         shape: LiquidRoundedSuperellipse(borderRadius: widget.borderRadius),
         settings: platterSettings,
         quality: effectivePlatterQuality,
-        child: ClipRSuperellipse(
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: ShapeDecoration(
-              shape: RoundedSuperellipseBorder(
+        platformViewBackdrop: widget.platformViewBackdrop,
+        child: widget.platformViewBackdrop
+            ? ClipRRect(
                 borderRadius: BorderRadius.circular(widget.borderRadius),
-                side: BorderSide(color: effectivePlatterBorder, width: 0.5),
+                child: platterInner,
+              )
+            : ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(widget.borderRadius),
+                child: platterInner,
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: _kPlatterInset),
-              child: GlassMenuScope(
-                closeMenu: () {
-                  final navigator =
-                      Navigator.maybeOf(context, rootNavigator: true);
-                  if (navigator != null && navigator.canPop()) {
-                    navigator.pop();
-                  }
-                },
-                isInteractive: !isMeasurement,
-                glideRegistry: isMeasurement ? null : _glideRegistry,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (int i = 0; i < widget.actions.length; i++)
-                      Padding(
-                        key: isMeasurement ? null : _actionKeys[i],
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(21.0),
-                            color: !isMeasurement && _hoveredIndex == i
-                                ? (widget.actions[i]
-                                            is GlassContextMenuAction &&
-                                        (widget.actions[i]
-                                                as GlassContextMenuAction)
-                                            .isDestructive
-                                    ? CupertinoColors.destructiveRed
-                                        .withValues(alpha: 0.16)
-                                    : (isDark
-                                            ? CupertinoColors.white
-                                            : CupertinoColors.black)
-                                        .withValues(
-                                            alpha: isDark ? 0.12 : 0.08))
-                                : const Color(0x00000000),
-                          ),
-                          child: widget.actions[i],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       );
 
       final Widget scopedPlatter = isMeasurement
@@ -1595,6 +1613,7 @@ extension GlassContextMenuExtension on Widget {
     Color? backgroundColor,
     LiquidGlassSettings? settings,
     GlassQuality? quality,
+    bool platformViewBackdrop = false,
     double backdropBlur = 0.0,
     Color? barrierColor,
     double menuWidth = 250.0,
@@ -1616,6 +1635,7 @@ extension GlassContextMenuExtension on Widget {
       backgroundColor: backgroundColor,
       settings: settings,
       quality: quality,
+      platformViewBackdrop: platformViewBackdrop,
       backdropBlur: backdropBlur,
       barrierColor: barrierColor,
       menuWidth: menuWidth,

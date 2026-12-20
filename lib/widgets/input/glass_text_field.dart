@@ -112,6 +112,7 @@ class GlassTextField extends StatefulWidget {
     this.settings,
     this.useOwnLayer = false,
     this.quality,
+    this.platformViewBackdrop = false,
     this.surfaceStyle,
     this.color,
     // ── iOS 26 interaction ────────────────────────────────────────────────────────────
@@ -160,6 +161,7 @@ class GlassTextField extends StatefulWidget {
     this.settings,
     this.useOwnLayer = false,
     this.quality,
+    this.platformViewBackdrop = false,
     this.surfaceStyle,
     this.color,
     this.interactionBehavior = GlassInteractionBehavior.full,
@@ -449,6 +451,11 @@ class GlassTextField extends StatefulWidget {
   ///
   /// Use [GlassQuality.premium] for shader-based glass in static layouts only.
   final GlassQuality? quality;
+
+  /// When true (typically over an iOS PlatformView), forces the live
+  /// [AdaptiveGlass] `platformViewBackdrop` path (bare `ImageFilter.blur` and
+  /// `LightweightLiquidGlass` optics) instead of the premium shader capture.
+  final bool platformViewBackdrop;
 
   /// How the field's surface is painted.
   ///
@@ -889,6 +896,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
           explicit: widget.settings,
         ),
         quality: effectiveQuality,
+        platformViewBackdrop: widget.platformViewBackdrop,
         useOwnLayer: widget.useOwnLayer,
         child: _wrapWithGlow(textFieldContent, isDark),
       );

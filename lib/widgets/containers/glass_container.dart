@@ -174,6 +174,7 @@ class GlassContainer extends StatelessWidget {
     this.settings,
     this.useOwnLayer = false,
     this.quality,
+    this.platformViewBackdrop = false,
     this.clipBehavior = Clip.none,
     this.clipExpansion = EdgeInsets.zero,
     this.width,
@@ -187,7 +188,6 @@ class GlassContainer extends StatelessWidget {
         alignment = null,
         allowElevation = false,
         glowIntensity = 0.0,
-        platformViewBackdrop = false,
         _surfaceStyle = surfaceStyle;
 
   static const _glassCardShape = LiquidRoundedSuperellipse(borderRadius: 12);
