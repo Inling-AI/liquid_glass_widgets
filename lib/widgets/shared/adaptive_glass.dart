@@ -673,8 +673,8 @@ class AdaptiveGlass extends StatelessWidget {
   /// non-PlatformView dark presets and chromatic tints untouched.
   static const Color _platformViewDarkOverlayRgb = Color(0xFF1E1F21);
   static const Color _platformViewDarkControlRgb = Color(0xFF202124);
-  static const double _platformViewDarkOverlayMinAlpha = 0.58;
-  static const double _platformViewDarkControlMinAlpha = 0.48;
+  static const double _platformViewDarkOverlayMinAlpha = 0.50;
+  static const double _platformViewDarkControlMinAlpha = 0.30;
 
   LiquidGlassSettings _resolvePlatformViewSettings(
     BuildContext context,

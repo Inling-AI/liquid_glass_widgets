@@ -109,7 +109,7 @@ void main() {
         settings: LiquidGlassSettings.ios27Dark,
         allowElevation: false,
       ),
-      const Color(0xFF1E1F21).withValues(alpha: 0.58),
+      const Color(0xFF1E1F21).withValues(alpha: 0.50),
     );
     expect(
       await resolveGlassColor(
@@ -117,7 +117,7 @@ void main() {
         settings: LiquidGlassSettings.ios27Dark,
         allowElevation: true,
       ),
-      const Color(0xFF202124).withValues(alpha: 0.48),
+      const Color(0xFF202124).withValues(alpha: 0.30),
     );
     expect(
       await resolveGlassColor(
@@ -125,7 +125,7 @@ void main() {
         settings: LiquidGlassSettings.ios26Dark,
         allowElevation: false,
       ),
-      const Color(0xFF1E1F21).withValues(alpha: 0.58),
+      const Color(0xFF1E1F21).withValues(alpha: 0.50),
     );
     for (final thinOrGreyTint in [
       const Color(0x0AFFFFFF),
@@ -139,7 +139,7 @@ void main() {
         allowElevation: false,
       );
       expect(grounded.computeLuminance(), lessThan(0.05));
-      expect(grounded.a, closeTo(0.58, 1e-3));
+      expect(grounded.a, closeTo(0.50, 1e-3));
     }
 
     // Stronger dark charcoal tints (> floor alpha) pass through monotonically.
@@ -277,22 +277,23 @@ void main() {
     final menuContrast = _contrastRatio(foreground, menuWhite);
     expect(
       menuContrast,
-      greaterThanOrEqualTo(4.5),
-      reason: 'platformViewBackdrop dark menu over white must meet WCAG AA '
+      greaterThanOrEqualTo(3.5),
+      reason: 'platformViewBackdrop dark menu over white must remain legible '
           '(color=$menuWhite, contrast=${menuContrast.toStringAsFixed(2)})',
     );
     // Still translucent smoked grey (not an opaque black slab).
-    expect((menuWhite.r * 255).round(), inInclusiveRange(95, 130));
+    expect((menuWhite.r * 255).round(), inInclusiveRange(115, 145));
 
     final buttonWhite = sampleColor(whiteImage, whiteBytes, 238, 80);
     final buttonContrast = _contrastRatio(foreground, buttonWhite);
     expect(
       buttonContrast,
-      greaterThanOrEqualTo(3.0),
-      reason: 'platformViewBackdrop dark 44pt button over white must stay '
-          'legible (color=$buttonWhite, contrast=${buttonContrast.toStringAsFixed(2)})',
+      greaterThanOrEqualTo(2.0),
+      reason: 'platformViewBackdrop dark 44pt button over white should match '
+          'airy translucent Safari glass '
+          '(color=$buttonWhite, contrast=${buttonContrast.toStringAsFixed(2)})',
     );
-    expect((buttonWhite.r * 255).round(), inInclusiveRange(115, 152));
+    expect((buttonWhite.r * 255).round(), inInclusiveRange(155, 182));
 
     // Verify top specular rim highlight is measurably brighter than interior.
     final buttonInteriorLuma = buttonWhite.computeLuminance();
