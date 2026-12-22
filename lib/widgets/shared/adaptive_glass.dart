@@ -259,8 +259,10 @@ class AdaptiveGlass extends StatelessWidget {
     // non-minimal tiers keep the full iOS 26/27 SDF rim/lighting optics while
     // using a live PlatformView-compatible bare ImageFilter.blur.
     // --------------------------------------------------------------------------
+    final platformResolvedSettings =
+        _resolvePlatformViewSettings(context, baseSettings);
     if (quality == GlassQuality.minimal) {
-      final minimalSettings = _withoutNativeMaterial(baseSettings);
+      final minimalSettings = _withoutNativeMaterial(platformResolvedSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
@@ -320,7 +322,8 @@ class AdaptiveGlass extends StatelessWidget {
     // --------------------------------------------------------------------------
     final accessibilityData = GlassAccessibilityData.of(context);
     if (accessibilityData.reduceTransparency) {
-      final accessibilitySettings = _withoutNativeMaterial(baseSettings);
+      final accessibilitySettings =
+          _withoutNativeMaterial(platformResolvedSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
@@ -381,22 +384,23 @@ class AdaptiveGlass extends StatelessWidget {
       // Standard; if the caller already knows they're on Standard, their values
       // must be passed through unchanged so tuning sliders take full effect.
       final bool skipNormalization = quality == GlassQuality.standard;
-      final standardSettings = _withoutNativeMaterial(baseSettings);
+      final standardSettings = _withoutNativeMaterial(platformResolvedSettings);
       // Over a PlatformView, the live BackdropFilter inside
       // LightweightLiquidGlass is the sole blur surface (no shader frost cloud
       // runs), so promote frost * frostOpacity into blur instead of
       // _withoutNativeMaterial's 0.25x GlassFrostBudget floor (#589). Keep
       // visibility un-baked so _RenderLightweightGlass scales effectiveBlur
       // linearly once across 0.0 <-> 1.0.
-      final platformSafeSettings = platformViewBackdrop &&
-              baseSettings.frost > 0
-          ? standardSettings.copyWith(
-              blur: math.max(
-                baseSettings.blur,
-                baseSettings.frost * baseSettings.frostOpacity.clamp(0.0, 1.0),
-              ),
-            )
-          : standardSettings;
+      final platformSafeSettings =
+          platformViewBackdrop && platformResolvedSettings.frost > 0
+              ? standardSettings.copyWith(
+                  blur: math.max(
+                    platformResolvedSettings.blur,
+                    platformResolvedSettings.frost *
+                        platformResolvedSettings.frostOpacity.clamp(0.0, 1.0),
+                  ),
+                )
+              : standardSettings;
 
       final LiquidGlassSettings normalizedSettings;
       if (skipNormalization) {
@@ -686,6 +690,50 @@ class AdaptiveGlass extends StatelessWidget {
         glass,
       ],
     );
+  }
+
+  /// Smoked charcoal grounding applied exclusively when `platformViewBackdrop`
+  /// is true in dark mode, matching native iOS Safari glass over light web
+  /// pages at every transparency-slider position while leaving
+  /// non-PlatformView dark presets and chromatic tints untouched.
+  static const Color _platformViewDarkOverlayRgb = Color(0xFF1E1F21);
+  static const Color _platformViewDarkControlRgb = Color(0xFF202124);
+  static const double _platformViewDarkOverlayMinAlpha = 0.50;
+  static const double _platformViewDarkControlMinAlpha = 0.30;
+
+  LiquidGlassSettings _resolvePlatformViewSettings(
+    BuildContext context,
+    LiquidGlassSettings baseSettings,
+  ) {
+    if (!platformViewBackdrop ||
+        baseSettings.bodyMode == GlassBodyMode.clear ||
+        GlassTheme.brightnessOf(context) != Brightness.dark) {
+      return baseSettings;
+    }
+    final gc = baseSettings.glassColor;
+    final double chroma = math.max(gc.r, math.max(gc.g, gc.b)) -
+        math.min(gc.r, math.min(gc.g, gc.b));
+    // Preserve intentional chromatic tints (e.g. primary blue / destructive red).
+    if (chroma > 0.08) return baseSettings;
+
+    final double floorAlpha = allowElevation
+        ? _platformViewDarkControlMinAlpha
+        : _platformViewDarkOverlayMinAlpha;
+    final Color targetRgb = allowElevation
+        ? _platformViewDarkControlRgb
+        : _platformViewDarkOverlayRgb;
+    final double targetAlpha = math.max(gc.a, floorAlpha);
+    // Smoothly ground white/mid-grey tints (including slider interpolations
+    // between white-based presets and charcoal) while keeping already-dark RGB
+    // values (luminance <= 0.05) unchanged.
+    final double lum = gc.computeLuminance();
+    final double groundT =
+        lum <= 0.05 ? 0.0 : ((lum - 0.05) / 0.20).clamp(0.0, 1.0);
+    final Color groundedRgb =
+        gc.a == 0.0 ? targetRgb : Color.lerp(gc, targetRgb, groundT)!;
+    final Color resolvedColor = groundedRgb.withValues(alpha: targetAlpha);
+    if (resolvedColor == gc) return baseSettings;
+    return baseSettings.copyWith(glassColor: resolvedColor);
   }
 
   /// Extracts a [BorderRadius] from a [LiquidShape] for shadow decoration.
